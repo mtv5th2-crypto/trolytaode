@@ -1,4 +1,4 @@
-import { Test, TestGenerationOptions } from '../types';
+import { Test, TestGenerationOptions, LessonPlan5512, LessonPlanGenerationOptions } from '../types';
 import { randomizeTestAnswers } from '../data/textbookData';
 
 export const generateTest = async (options: TestGenerationOptions): Promise<Test> => {
@@ -57,3 +57,17 @@ export const generateTnThptExam = async (options: TnThptGenerationOptions): Prom
   }
   return (await res.json()) as Test;
 };
+
+export const generateLessonPlan5512 = async (options: LessonPlanGenerationOptions): Promise<LessonPlan5512> => {
+  const res = await fetch('/api/generate-lesson-plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Không thể soạn Kế hoạch bài dạy từ AI. Vui lòng thử lại.');
+  }
+  return (await res.json()) as LessonPlan5512;
+};
+

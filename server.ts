@@ -15,7 +15,9 @@ import type {
   GradedTFDetail,
   GradedEssayDetail,
   User,
-  UserRole
+  UserRole,
+  LessonPlan5512,
+  LessonPlanGenerationOptions
 } from './types.ts';
 import { 
   getLessonTextbookReference, 
@@ -49,6 +51,8 @@ const SUBMISSIONS_FILE = path.join(DATA_DIR, 'submissions.json');
 const SUBMISSIONS_BACKUP_FILE = path.join(DATA_DIR, 'submissions.backup.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const USERS_BACKUP_FILE = path.join(DATA_DIR, 'users.backup.json');
+const LESSON_PLANS_FILE = path.join(DATA_DIR, 'lesson_plans.json');
+const LESSON_PLANS_BACKUP_FILE = path.join(DATA_DIR, 'lesson_plans.backup.json');
 const DEFAULT_SHARED_APP_URL = 'https://ais-pre-xa4x2tyqdc6gyzgrlf5yht-632314829270.asia-southeast1.run.app';
 
 const INITIAL_DEFAULT_USERS: User[] = [
@@ -134,7 +138,57 @@ function saveJsonFile<T>(filePath: string, data: T): boolean {
 // In-memory state synchronized with filesystem
 let exams: PublishedExam[] = loadJsonFile<PublishedExam[]>(EXAMS_FILE, []);
 let submissions: ExamSubmission[] = loadJsonFile<ExamSubmission[]>(SUBMISSIONS_FILE, []);
+let lessonPlans: LessonPlan5512[] = loadJsonFile<LessonPlan5512[]>(LESSON_PLANS_FILE, []);
 const deletedExamIds = new Set<string>();
+const deletedLessonPlanIds = new Set<string>();
+
+function persistLessonPlansToDisk(list: LessonPlan5512[]): void {
+  lessonPlans = list.sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  saveJsonFile(LESSON_PLANS_FILE, lessonPlans);
+  saveJsonFile(LESSON_PLANS_BACKUP_FILE, lessonPlans);
+}
+
+function getSyncedLessonPlans(): LessonPlan5512[] {
+  let disk = loadJsonFile<LessonPlan5512[]>(LESSON_PLANS_FILE, []);
+  if (!Array.isArray(disk) || disk.length === 0) {
+    const backupList = loadJsonFile<LessonPlan5512[]>(LESSON_PLANS_BACKUP_FILE, []);
+    if (Array.isArray(backupList) && backupList.length > 0) {
+      disk = backupList;
+      saveJsonFile(LESSON_PLANS_FILE, disk);
+    }
+  }
+  const mergedMap = new Map<string, LessonPlan5512>();
+  if (Array.isArray(disk)) {
+    for (const lp of disk) {
+      if (!lp || !lp.id) continue;
+      const cleanId = lp.id.trim();
+      if (deletedLessonPlanIds.has(cleanId)) continue;
+      mergedMap.set(cleanId, lp);
+    }
+  }
+  let memoryHadExtra = false;
+  if (Array.isArray(lessonPlans)) {
+    for (const memLp of lessonPlans) {
+      if (!memLp || !memLp.id) continue;
+      const cleanId = memLp.id.trim();
+      if (deletedLessonPlanIds.has(cleanId)) continue;
+      if (!mergedMap.has(cleanId)) {
+        mergedMap.set(cleanId, memLp);
+        memoryHadExtra = true;
+      }
+    }
+  }
+  lessonPlans = Array.from(mergedMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  if (memoryHadExtra) {
+    saveJsonFile(LESSON_PLANS_FILE, lessonPlans);
+    saveJsonFile(LESSON_PLANS_BACKUP_FILE, lessonPlans);
+  }
+  return lessonPlans;
+}
 
 function isExamOwnerMatch(
   exam: PublishedExam,
@@ -1603,6 +1657,356 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
     }
   });
 
+  // AI Lesson Plan Generator (Kế hoạch bài dạy Tin học 10, 11, 12 theo Công văn 5512, tích hợp Năng lực số CV 3456 và tích hợp AI CV 2422 từ file SGK đính kèm)
+  app.post('/api/generate-lesson-plan', async (req, res) => {
+    try {
+      const options: LessonPlanGenerationOptions = req.body || {};
+      const grade = options.grade || 'Lớp 12';
+      const topic = options.topic || 'Chủ đề 1: Máy tính và xã hội tri thức';
+      const lessonTitle = options.lessonTitle || 'Bài 1: Làm quen với Trí tuệ nhân tạo';
+      const periods = Number(options.periods) > 0 ? Number(options.periods) : 2;
+      const schoolName = (options.schoolName || 'TRƯỜNG THPT ...').trim();
+      const departmentName = (options.departmentName || 'TỔ: TIN HỌC').trim();
+      const teacherName = (options.teacherName || 'Thầy Mai Thanh Vũ').trim();
+      const textbookName = (options.textbookName || 'Kết nối tri thức với cuộc sống').trim();
+
+      const textbookRef = getLessonTextbookReference(grade, topic, lessonTitle);
+
+      // Process attached SGK file if provided (.docx, .pdf, .txt, or image)
+      let extractedSgkText = '';
+      let inlineFilePart: { inlineData: { data: string; mimeType: string } } | null = null;
+
+      if (options.fileBase64 && typeof options.fileBase64 === 'string') {
+        const cleanFileName = String(options.fileName || 'sgk_tinhoc').toLowerCase();
+        const mimeType = String(options.mimeType || '').toLowerCase();
+
+        if (cleanFileName.endsWith('.docx') || cleanFileName.endsWith('.doc') || mimeType.includes('wordprocessingml')) {
+          try {
+            const fileBuffer = Buffer.from(options.fileBase64, 'base64');
+            const extracted = extractDocxTextWithAnnotations(fileBuffer);
+            extractedSgkText = extracted.annotatedText || '';
+          } catch (e) {
+            console.warn('Failed to parse attached DOCX SGK file:', e);
+          }
+        } else if (cleanFileName.endsWith('.txt') || mimeType.includes('text/plain')) {
+          try {
+            extractedSgkText = Buffer.from(options.fileBase64, 'base64').toString('utf-8');
+          } catch (e) {
+            console.warn('Failed to decode attached TXT SGK file:', e);
+          }
+        } else if (cleanFileName.endsWith('.pdf') || mimeType.includes('pdf')) {
+          inlineFilePart = {
+            inlineData: {
+              data: options.fileBase64,
+              mimeType: 'application/pdf',
+            },
+          };
+        } else if (mimeType.startsWith('image/') || /\.(png|jpg|jpeg|webp)$/i.test(cleanFileName)) {
+          inlineFilePart = {
+            inlineData: {
+              data: options.fileBase64,
+              mimeType: mimeType.startsWith('image/') ? mimeType : 'image/png',
+            },
+          };
+        }
+      }
+
+      const lessonPlanSchema = {
+        type: Type.OBJECT,
+        properties: {
+          lessonTitle: {
+            type: Type.STRING,
+            description: 'Tên bài dạy chính xác theo SGK đính kèm (ví dụ: Bài 1: Thông tin và xử lí thông tin).',
+          },
+          topic: {
+            type: Type.STRING,
+            description: 'Tên chủ đề theo SGK Tin học (ví dụ: Chủ đề 1: Máy tính và xã hội tri thức).',
+          },
+          objectives: {
+            type: Type.OBJECT,
+            properties: {
+              knowledge: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Danh sách các mục tiêu về kiến thức (Yêu cầu cần đạt theo CT GDPT 2018 và nội dung bài học trong file SGK đính kèm).',
+              },
+              generalCompetencies: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING, description: 'Tên năng lực chung (Tự chủ và tự học, Giao tiếp và hợp tác, Giải quyết vấn đề và sáng tạo).' },
+                    description: { type: Type.STRING, description: 'Biểu hiện cụ thể của năng lực chung trong bài dạy.' },
+                  },
+                  required: ['name', 'description'],
+                },
+              },
+              informaticsCompetencies: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    code: { type: Type.STRING, description: 'Mã năng lực tin học (NLa, NLb, NLc, NLd, NLe).' },
+                    name: { type: Type.STRING, description: 'Tên thành phần năng lực tin học.' },
+                    description: { type: Type.STRING, description: 'Biểu hiện cụ thể gắn với nội dung bài học trong SGK.' },
+                  },
+                  required: ['code', 'name', 'description'],
+                },
+              },
+              digitalCompetencies3456: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    code: { type: Type.STRING, description: 'Mã chỉ báo năng lực số theo Công văn 3456/BGDĐT-GDTrH (ví dụ: NLS 1.1, NLS 2.2, NLS 3.1, NLS 4.2, NLS 5.1, NLS 6.1).' },
+                    domain: { type: Type.STRING, description: 'Miền năng lực số theo Công văn 3456 (1. Khai thác dữ liệu và thông tin; 2. Giao tiếp và hợp tác trong môi trường số; 3. Sáng tạo nội dung số; 4. An toàn số; 5. Giải quyết vấn đề số; 6. Ứng dụng Trí tuệ nhân tạo).' },
+                    indicator: { type: Type.STRING, description: 'Chỉ báo biểu hiện năng lực số cụ thể học sinh đạt được.' },
+                    applicationInLesson: { type: Type.STRING, description: 'Địa chỉ hoạt động trong bài dạy và cách thức tổ chức phát triển năng lực số cho học sinh.' },
+                  },
+                  required: ['code', 'domain', 'indicator', 'applicationInLesson'],
+                },
+              },
+              aiCompetencies2422: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    competencyArea: { type: Type.STRING, description: 'Mạch năng lực / Định hướng tích hợp AI theo Công văn 2422/BGDĐT-GDTrH (Tư duy lấy con người làm trung tâm & Đạo đức AI; Kỹ năng khai thác công cụ AI hỗ trợ học tập; Kiểm chứng thông tin & An toàn dữ liệu).' },
+                    learningObjective: { type: Type.STRING, description: 'Mục tiêu phát triển năng lực AI cho học sinh trong bài dạy.' },
+                    aiToolAndMethod: { type: Type.STRING, description: 'Công cụ AI và phương pháp GV - HS sử dụng trong hoạt động dạy học.' },
+                    ethicalAndSafetyNote: { type: Type.STRING, description: 'Nguyên tắc đạo đức AI, chống phụ thuộc thụ động, kiểm chứng kết quả với SGK và bảo mật dữ liệu theo CV 2422.' },
+                  },
+                  required: ['competencyArea', 'learningObjective', 'aiToolAndMethod', 'ethicalAndSafetyNote'],
+                },
+              },
+              qualities: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING, description: 'Tên phẩm chất (Chăm chỉ, Trách nhiệm, Trung thực).' },
+                    description: { type: Type.STRING, description: 'Biểu hiện phẩm chất gắn với bài học và văn hóa số.' },
+                  },
+                  required: ['name', 'description'],
+                },
+              },
+            },
+            required: [
+              'knowledge',
+              'generalCompetencies',
+              'informaticsCompetencies',
+              'digitalCompetencies3456',
+              'aiCompetencies2422',
+              'qualities',
+            ],
+          },
+          equipmentAndMaterials: {
+            type: Type.OBJECT,
+            properties: {
+              teacherPreparation: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Thiết bị dạy học, học liệu từ file SGK đính kèm, phiếu học tập và công cụ số/AI của giáo viên.',
+              },
+              studentPreparation: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'SGK, dụng cụ học tập, thiết bị số và chuẩn bị của học sinh.',
+              },
+            },
+            required: ['teacherPreparation', 'studentPreparation'],
+          },
+          activities: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING },
+                title: {
+                  type: Type.STRING,
+                  description: 'Tên hoạt động chuẩn Công văn 5512 (Hoạt động 1: Xác định vấn đề/Khởi động; Hoạt động 2.1, 2.2...: Hình thành kiến thức mới theo từng mục trong SGK; Hoạt động 3: Luyện tập; Hoạt động 4: Vận dụng).',
+                },
+                durationMinutes: { type: Type.INTEGER },
+                objective: { type: Type.STRING, description: 'a) Mục tiêu của hoạt động.' },
+                content: { type: Type.STRING, description: 'b) Nội dung hoạt động (trích dẫn rõ câu hỏi, hộp Hoạt động, kiến thức, bảng lệnh hoặc bài tập từ file SGK đính kèm).' },
+                product: { type: Type.STRING, description: 'c) Sản phẩm học tập cụ thể của học sinh (câu trả lời, phiếu học tập, đoạn chương trình/trang web hoặc kết quả thực hành).' },
+                implementation: {
+                  type: Type.OBJECT,
+                  properties: {
+                    step1TransferTask: { type: Type.STRING, description: 'Bước 1: Chuyển giao nhiệm vụ (GV giao nhiệm vụ cụ thể từ nội dung SGK như thế nào, HS tiếp nhận ra sao).' },
+                    step2PerformTask: { type: Type.STRING, description: 'Bước 2: Thực hiện nhiệm vụ (HS làm việc cá nhân/nhóm, khai thác học liệu số/AI như thế nào, GV quan sát hỗ trợ ra sao).' },
+                    step3ReportDiscuss: { type: Type.STRING, description: 'Bước 3: Báo cáo, thảo luận (GV tổ chức cho HS trình bày, nhận xét chéo và phản biện như thế nào).' },
+                    step4ConcludeJudge: { type: Type.STRING, description: 'Bước 4: Kết luận, nhận định (GV nhận xét, đánh giá và chốt kiến thức chuẩn theo hộp Kiến thức trong SGK).' },
+                  },
+                  required: ['step1TransferTask', 'step2PerformTask', 'step3ReportDiscuss', 'step4ConcludeJudge'],
+                },
+                digitalCompetencyIntegration3456: {
+                  type: Type.STRING,
+                  description: 'Mô tả cụ thể việc tích hợp Năng lực số theo Công văn 3456/BGDĐT-GDTrH ngay trong hoạt động này (mã NLS và hoạt động rèn luyện của HS).',
+                },
+                aiIntegration2422: {
+                  type: Type.STRING,
+                  description: 'Mô tả cụ thể việc tích hợp Trí tuệ nhân tạo (AI) theo Công văn 2422/BGDĐT-GDTrH trong hoạt động này (cách GV/HS dùng AI hỗ trợ, đặt prompt, kiểm chứng thông tin và lưu ý đạo đức AI).',
+                },
+              },
+              required: [
+                'id',
+                'title',
+                'durationMinutes',
+                'objective',
+                'content',
+                'product',
+                'implementation',
+                'digitalCompetencyIntegration3456',
+                'aiIntegration2422',
+              ],
+            },
+          },
+          assessmentRubric: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                criteria: { type: Type.STRING, description: 'Tiêu chí đánh giá (Kiến thức SGK, Thực hành Tin học, Năng lực số CV 3456, Ứng dụng AI có trách nhiệm CV 2422).' },
+                levelGood: { type: Type.STRING, description: 'Mô tả mức Tốt (8.0 - 10 điểm).' },
+                levelPass: { type: Type.STRING, description: 'Mô tả mức Đạt (5.0 - 7.9 điểm).' },
+                levelNeedEffort: { type: Type.STRING, description: 'Mô tả mức Cần cố gắng (< 5.0 điểm).' },
+              },
+              required: ['criteria', 'levelGood', 'levelPass', 'levelNeedEffort'],
+            },
+          },
+        },
+        required: [
+          'lessonTitle',
+          'topic',
+          'objectives',
+          'equipmentAndMaterials',
+          'activities',
+          'assessmentRubric',
+        ],
+      };
+
+      const selectedDomainsText = Array.isArray(options.selectedDigitalDomains3456) && options.selectedDigitalDomains3456.length > 0
+        ? options.selectedDigitalDomains3456.join('; ')
+        : 'Tất cả 6 miền năng lực số cốt lõi theo Công văn 3456/BGDĐT-GDTrH';
+
+      const selectedAiModesText = Array.isArray(options.selectedAiModes2422) && options.selectedAiModes2422.length > 0
+        ? options.selectedAiModes2422.join('; ')
+        : 'Tích hợp toàn diện theo Công văn 2422/BGDĐT-GDTrH (Phát triển tư duy AI, ứng dụng công cụ AI hỗ trợ học tập/lập trình/thiết kế và giáo dục đạo đức, kiểm chứng thông tin AI)';
+
+      const prompt = `
+Bạn là Chuyên gia Sư phạm Tin học THPT hàng đầu của Bộ Giáo dục và Đào tạo Việt Nam.
+Hãy biên soạn một **KẾ HOẠCH BÀI DẠY (GIÁO ÁN)** môn **Tin học (${grade})** hoàn chỉnh, chi tiết, sâu sắc và chuẩn mực sư phạm theo đúng 3 văn bản chỉ đạo của Bộ Giáo dục và Đào tạo:
+1. **Phụ lục IV - Công văn số 5512/BGDĐT-GDTrH** về xây dựng và tổ chức thực hiện kế hoạch giáo dục của nhà trường (cấu trúc I. Mục tiêu; II. Thiết bị dạy học và học liệu; III. Tiến trình dạy học gồm 4 chuỗi hoạt động, mỗi hoạt động có đủ 4 mục a) Mục tiêu, b) Nội dung, c) Sản phẩm, d) Tổ chức thực hiện với 4 bước: Bước 1: Chuyển giao nhiệm vụ, Bước 2: Thực hiện nhiệm vụ, Bước 3: Báo cáo, thảo luận, Bước 4: Kết luận, nhận định).
+2. **Công văn số 3456/BGDĐT-GDTrH** hướng dẫn triển khai Khung năng lực số cho học sinh phổ thông (tích hợp rõ mã năng lực số, miền năng lực số và chỉ báo biểu hiện vào mục tiêu và từng hoạt động dạy học).
+3. **Công văn số 2422/BGDĐT-GDTrH** của Bộ Giáo dục và Đào tạo về hướng dẫn giáo dục Trí tuệ nhân tạo (AI) và ứng dụng AI có trách nhiệm trong dạy và học phổ thông (lấy con người làm trung tâm, phát triển tư duy phản biện, kỹ năng đặt câu lệnh/prompt, kiểm chứng thông tin do AI sinh ra với kiến thức chuẩn SGK, bảo mật dữ liệu cá nhân và đạo đức học thuật).
+
+======================================================================
+THÔNG TIN BÀI DẠY & NỘI DUNG TỪ SÁCH GIÁO KHOA ĐÍNH KÈM:
+======================================================================
+- **Khối lớp:** ${grade}
+- **Chủ đề:** ${topic}
+- **Tên bài dạy:** ${lessonTitle}
+- **Thời lượng thực hiện:** ${periods} tiết (${periods * 45} phút)
+- **Bộ Sách giáo khoa:** Tin học ${grade} - ${textbookName}
+- **Tài liệu SGK tham chiếu trong hệ thống:** "${textbookRef.textbookFile}" (${textbookRef.textbookTitle}, ${textbookRef.pageRange})
+- **Kiến thức cốt lõi chuẩn của bài học trong SGK:**
+${textbookRef.keyFacts}
+- **Các khái niệm trọng tâm trong SGK:** ${textbookRef.coreConcepts.join(', ')}
+${options.fileName ? `- **Tệp SGK giáo viên đính kèm trực tiếp:** "${options.fileName}" (BẮT BUỘC khai thác trực tiếp các mục đề mục, hộp Hoạt động, hộp Kiến thức, Câu hỏi củng cố, phần Luyện tập và Vận dụng từ tệp SGK đính kèm này).` : ''}
+${extractedSgkText ? `\n======================================================================\nNỘI DUNG TRÍCH XUẤT TRỰC TIẾP TỪ FILE SGK ĐÍNH KÈM ("${options.fileName}"):\n======================================================================\n${extractedSgkText.slice(0, 28000)}\n======================================================================` : ''}
+- **Miền Năng lực số ưu tiên tích hợp (CV 3456):** ${selectedDomainsText}
+- **Định hướng tích hợp AI ưu tiên (CV 2422):** ${selectedAiModesText}
+${options.additionalInstructions ? `- **Yêu cầu sư phạm bổ sung của Giáo viên:** ${options.additionalInstructions}` : ''}
+
+======================================================================
+YÊU CẦU CHI TIẾT KHI SOẠN KẾ HOẠCH BÀI DẠY:
+======================================================================
+1. **Bám sát 100% nội dung file SGK đính kèm**:
+   - Nếu giáo viên đính kèm file SGK (PDF/Word/Ảnh/Text), hãy đọc kỹ tên bài, các mục 1, 2, 3..., các hộp "Hoạt động", hộp "Kiến thức mới", ví dụ mã nguồn (Python, HTML, CSS, SQL...) và các câu hỏi "Luyện tập", "Vận dụng" trong file SGK đính kèm để đưa nguyên vẹn tinh thần và nội dung vào từng hoạt động dạy học.
+2. **Phần III. TIẾN TRÌNH DẠY HỌC (Chuẩn Công văn 5512)**:
+   - Thiết kế tối thiểu 5 hoạt động chi tiết (tổng thời lượng bằng ${periods * 45} phút):
+     + **Hoạt động 1: Xác định vấn đề / Mở đầu (Khởi động)**
+     + **Hoạt động 2.1: Hình thành kiến thức mới - Nội dung trọng tâm 1 của bài SGK**
+     + **Hoạt động 2.2: Hình thành kiến thức mới - Nội dung trọng tâm 2 / Thực hành khám phá của bài SGK** (có thể thêm Hoạt động 2.3 nếu bài dài hoặc ${periods} tiết)
+     + **Hoạt động 3: Luyện tập** (nêu rõ câu hỏi/bài tập luyện tập bám sát SGK ở mục b) Nội dung, và trình bày rõ lời giải/đáp án chi tiết ở mục c) Sản phẩm)
+     + **Hoạt động 4: Vận dụng** (giao nhiệm vụ gắn với thực tiễn cuộc sống, hướng dẫn học sinh sử dụng công cụ số & AI có kiểm chứng theo CV 3456 và CV 2422).
+3. **Tích hợp Năng lực số (CV 3456) và AI (CV 2422) thực chất, không hình thức**:
+   - Ở mục I. MỤC TIÊU: Liệt kê rõ ít nhất 3-4 chỉ báo Năng lực số theo CV 3456 (kèm mã NLS 1.x - 6.x) và 3 mạch tích hợp AI theo CV 2422 phù hợp trực tiếp với bài học Tin học này.
+   - Ở từng hoạt động trong mục III: Chỉ rõ tại trường \`digitalCompetencyIntegration3456\` và \`aiIntegration2422\` cách học sinh rèn luyện năng lực số và cách GV/HS ứng dụng AI (ví dụ: câu lệnh prompt mẫu gợi ý, cách kiểm chứng đầu ra của AI so với SGK, quy tắc không sao chép thụ động).
+
+Trả về kết quả JSON hợp lệ theo đúng schema.
+`;
+
+      const contentsPayload = inlineFilePart
+        ? [inlineFilePart, { text: prompt }]
+        : prompt;
+
+      const { response } = await generateWithFallback(
+        contentsPayload,
+        {
+          responseMimeType: 'application/json',
+          responseSchema: lessonPlanSchema,
+        },
+        DEFAULT_CANDIDATE_MODELS,
+        'GenerateLessonPlan5512'
+      );
+
+      const jsonText = response.text ? response.text.trim() : '{}';
+      const parsed = JSON.parse(jsonText);
+
+      const nowIso = new Date().toISOString();
+      const lessonPlan: LessonPlan5512 = {
+        id: 'KHBD-' + Date.now().toString(36).toUpperCase().slice(-6),
+        schoolName,
+        departmentName,
+        teacherName,
+        subject: 'Tin học',
+        grade,
+        topic: parsed.topic || topic,
+        lessonTitle: parsed.lessonTitle || lessonTitle,
+        periods,
+        textbookName,
+        sourceFileName: options.fileName || textbookRef.textbookFile,
+        createdAt: nowIso,
+        objectives: {
+          knowledge: Array.isArray(parsed.objectives?.knowledge) ? parsed.objectives.knowledge : [],
+          generalCompetencies: Array.isArray(parsed.objectives?.generalCompetencies) ? parsed.objectives.generalCompetencies : [],
+          informaticsCompetencies: Array.isArray(parsed.objectives?.informaticsCompetencies) ? parsed.objectives.informaticsCompetencies : [],
+          digitalCompetencies3456: Array.isArray(parsed.objectives?.digitalCompetencies3456) ? parsed.objectives.digitalCompetencies3456 : [],
+          aiCompetencies2422: Array.isArray(parsed.objectives?.aiCompetencies2422) ? parsed.objectives.aiCompetencies2422 : [],
+          qualities: Array.isArray(parsed.objectives?.qualities) ? parsed.objectives.qualities : [],
+        },
+        equipmentAndMaterials: {
+          teacherPreparation: Array.isArray(parsed.equipmentAndMaterials?.teacherPreparation)
+            ? parsed.equipmentAndMaterials.teacherPreparation
+            : [],
+          studentPreparation: Array.isArray(parsed.equipmentAndMaterials?.studentPreparation)
+            ? parsed.equipmentAndMaterials.studentPreparation
+            : [],
+        },
+        activities: Array.isArray(parsed.activities) ? parsed.activities : [],
+        assessmentRubric: Array.isArray(parsed.assessmentRubric) ? parsed.assessmentRubric : [],
+      };
+
+      // Persist generated lesson plan on server so desktop and mobile stay synchronized
+      try {
+        const allPlans = getSyncedLessonPlans();
+        deletedLessonPlanIds.delete(lessonPlan.id);
+        const filtered = allPlans.filter(p => p.id !== lessonPlan.id);
+        persistLessonPlansToDisk([lessonPlan, ...filtered].slice(0, 100));
+      } catch (persistErr) {
+        console.warn('Could not persist generated lesson plan:', persistErr);
+      }
+
+      return res.json(lessonPlan);
+    } catch (err: any) {
+      console.error('Generate lesson plan 5512 error:', err);
+      const formatted = formatGeminiErrorForUser(err, 'Lỗi khi soạn Kế hoạch bài dạy 5512 bằng AI');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
   // On-demand AI explanation generator strictly grounded in attached textbooks with exact textbook page
   app.post('/api/explain-question', async (req, res) => {
     try {
@@ -2870,6 +3274,82 @@ YÊU CẦU BẮT BUỘC:
     });
   });
 
+  // 18. Lesson Plans 5512 Cross-Device Sync Endpoints (PC <-> Mobile)
+  app.get('/api/lesson-plans', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    return res.json(getSyncedLessonPlans());
+  });
+
+  app.post('/api/lesson-plans', (req, res) => {
+    try {
+      const plan: LessonPlan5512 = req.body;
+      if (!plan || typeof plan !== 'object' || !plan.id) {
+        return res.status(400).json({ error: 'Dữ liệu Kế hoạch bài dạy không hợp lệ.' });
+      }
+      deletedLessonPlanIds.delete(plan.id);
+      const allPlans = getSyncedLessonPlans();
+      const filtered = allPlans.filter(p => p.id !== plan.id);
+      const updated = [plan, ...filtered].slice(0, 100);
+      persistLessonPlansToDisk(updated);
+      try {
+        broadcastEvent('lesson_plan:created', plan);
+      } catch (_) {}
+      return res.status(201).json(plan);
+    } catch (e: any) {
+      return res.status(500).json({ error: 'Không thể lưu Kế hoạch bài dạy: ' + e.message });
+    }
+  });
+
+  app.post('/api/lesson-plans/sync', (req, res) => {
+    try {
+      const clientPlans: LessonPlan5512[] = Array.isArray(req.body)
+        ? req.body
+        : req.body && typeof req.body === 'object' && req.body.id
+        ? [req.body]
+        : [];
+      const allPlans = getSyncedLessonPlans();
+      const map = new Map<string, LessonPlan5512>();
+      for (const p of allPlans) {
+        if (p && p.id) map.set(p.id, p);
+      }
+      let added = 0;
+      for (const cp of clientPlans) {
+        if (!cp || !cp.id) continue;
+        if (deletedLessonPlanIds.has(cp.id)) continue;
+        if (!map.has(cp.id)) {
+          map.set(cp.id, cp);
+          added++;
+        }
+      }
+      if (added > 0) {
+        persistLessonPlansToDisk(Array.from(map.values()).slice(0, 100));
+        try {
+          broadcastEvent('lesson_plan:updated', { synced: added });
+        } catch (_) {}
+      }
+      return res.json({
+        success: true,
+        synced: added,
+        plans: getSyncedLessonPlans(),
+      });
+    } catch (e: any) {
+      return res.status(500).json({ error: 'Sync lesson plans failed: ' + e.message });
+    }
+  });
+
+  app.delete('/api/lesson-plans/:id', (req, res) => {
+    const id = (req.params.id || '').trim();
+    if (!id) return res.status(400).json({ error: 'Thiếu mã Kế hoạch bài dạy.' });
+    deletedLessonPlanIds.add(id);
+    const allPlans = getSyncedLessonPlans().filter(p => p.id !== id);
+    persistLessonPlansToDisk(allPlans);
+    try {
+      broadcastEvent('lesson_plan:deleted', { id });
+    } catch (_) {}
+    return res.json({ success: true, id });
+  });
+
   // Vite middleware for development vs static build for production
   const distPath = path.join(process.cwd(), 'dist');
   const isProduction = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(distPath, 'index.html'));
@@ -2887,17 +3367,38 @@ YÊU CẦU BẮT BUỘC:
       try {
         let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         template = await vite.transformIndexHtml(req.originalUrl, template);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0',
+          })
+          .end(template);
       } catch (e) {
         next(e);
       }
     });
   } else {
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
     app.use((req, res, next) => {
       if (req.method !== 'GET' || req.originalUrl.startsWith('/api')) {
         return next();
       }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

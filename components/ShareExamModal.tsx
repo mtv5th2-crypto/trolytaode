@@ -66,19 +66,24 @@ const ShareExamModal: React.FC<Props> = ({ exam, onClose, onOpenAsStudent, onOpe
       return customBaseUrl.trim().replace(/\/+$/, '');
     }
 
-    // 2. Direct current origin: Guarantees teacher and students connect to the exact same server where exam was published
+    // 2. If user explicitly selected public Cloud Run URL mode
+    if (urlMode === 'public') {
+      return DEFAULT_PUBLIC_APP_URL.replace(/\/+$/, '');
+    }
+
+    // 3. Direct current origin: Guarantees teacher and students connect to the exact same server where exam was published
     const origin = window.location.origin;
     if (origin && origin.startsWith('http') && !origin.includes('localhost') && !origin.includes('127.0.0.1')) {
       return origin.replace(/\/+$/, '');
     }
 
-    // 3. Fallback from server info
+    // 4. Fallback from server info
     if (serverBaseUrl && serverBaseUrl.startsWith('http')) {
       return serverBaseUrl.replace(/\/+$/, '');
     }
 
     return origin || DEFAULT_PUBLIC_APP_URL;
-  }, [customBaseUrl, serverBaseUrl]);
+  }, [customBaseUrl, serverBaseUrl, urlMode]);
 
   // Full student exam link
   const examUrl = useMemo(() => {

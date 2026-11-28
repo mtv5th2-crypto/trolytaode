@@ -20,7 +20,8 @@ import ExamShuffleManager from './components/ExamShuffleManager';
 import { UserManagementModal } from './components/UserManagementModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { LoginScreen } from './components/LoginScreen';
-import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, X } from 'lucide-react';
+import { LessonPlanStudio } from './components/LessonPlanStudio';
+import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, X } from 'lucide-react';
 
 const App: React.FC = () => {
   const [test, setTest] = useState<Test | null>(null);
@@ -28,7 +29,7 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>([]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [creationMode, setCreationMode] = useState<'tn_thpt' | 'ai' | 'manual' | 'shuffle'>('ai');
+  const [creationMode, setCreationMode] = useState<'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan'>('ai');
 
   // Online Exam & Dashboard states
   const [currentView, setCurrentView] = useState<'generator' | 'admin' | 'student'>('generator');
@@ -64,25 +65,58 @@ const App: React.FC = () => {
     return () => unsub();
   }, []);
 
-  // Hydrate persistent state on startup, sync users & exams, and restore active working draft if any
+  // Hydrate persistent state on startup, sync users & exams, and restore active working draft across PC & Mobile
   useEffect(() => {
+    let cancelled = false;
     authService.syncUsersToServer().catch(() => {});
-    examApi.getPublishedExams(false, currentUser).catch(() => {});
 
-    if (currentUser && !test) {
-      idbLoadActiveDraft()
-        .then((draft) => {
-          if (draft && draft.test && (!draft.userId || draft.userId === currentUser.id)) {
-            setTest(draft.test);
-            if (draft.savedExamId) {
-              setSavedExamId(draft.savedExamId);
-              savedExamIdRef.current = draft.savedExamId;
-              setAutoSaveStatus('saved');
-            }
+    const hydrateWorkingExam = async () => {
+      if (!currentUser) return;
+      try {
+        const draft = await idbLoadActiveDraft();
+        if (!cancelled && draft && draft.test && (!draft.userId || draft.userId === currentUser.id)) {
+          setTest((curr) => curr || draft.test);
+          if (draft.savedExamId && !savedExamIdRef.current) {
+            setSavedExamId(draft.savedExamId);
+            savedExamIdRef.current = draft.savedExamId;
+            setAutoSaveStatus('saved');
           }
-        })
-        .catch(() => {});
-    }
+          // Also sync exams list in background
+          examApi.getPublishedExams(false, currentUser).catch(() => {});
+          return;
+        }
+      } catch (_) {}
+
+      // If opening on mobile phone where local IndexedDB has no draft yet, pull latest active exam from server
+      try {
+        const serverExams = await examApi.getPublishedExams(false, currentUser);
+        if (!cancelled && Array.isArray(serverExams) && serverExams.length > 0) {
+          const latestExam = serverExams[0];
+          if (latestExam && latestExam.test) {
+            setTest((curr) => {
+              if (!curr) {
+                setSavedExamId(latestExam.id);
+                savedExamIdRef.current = latestExam.id;
+                setAutoSaveStatus('saved');
+                idbSaveActiveDraft({
+                  test: latestExam.test,
+                  savedExamId: latestExam.id,
+                  userId: currentUser.id,
+                  updatedAt: new Date().toISOString(),
+                }).catch(() => {});
+                return latestExam.test;
+              }
+              return curr;
+            });
+          }
+        }
+      } catch (_) {}
+    };
+
+    hydrateWorkingExam();
+    return () => {
+      cancelled = true;
+    };
   }, [currentUser?.id]);
 
   // Cleanup auto-update debounce timer on unmount
@@ -94,16 +128,30 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Listen to live events and gentle poll for header badge count
+  // Listen to live events, mobile wake/focus events, and gentle poll for cross-device sync (PC <-> Mobile)
   useEffect(() => {
-    const checkSubmissions = () => {
+    const syncCrossDeviceData = () => {
       examApi.getAllSubmissions().then(subs => {
         setTotalSubmissionsCount(subs.length);
       }).catch(() => {});
+      if (currentUser) {
+        examApi.getPublishedExams(false, currentUser).then((serverExams) => {
+          if (!Array.isArray(serverExams) || serverExams.length === 0) return;
+          const currentActiveId = savedExamIdRef.current;
+          if (currentActiveId) {
+            const matched = serverExams.find(
+              (e) => (e.id || '').trim().toUpperCase() === currentActiveId.trim().toUpperCase()
+            );
+            if (matched && matched.test) {
+              setTest((curr) => curr || matched.test);
+            }
+          }
+        }).catch(() => {});
+      }
     };
-    checkSubmissions();
+    syncCrossDeviceData();
 
-    // 1. Server-Sent Events (SSE) for instant cross-device updates
+    // 1. Server-Sent Events (SSE) for instant cross-device updates (PC <-> Mobile)
     let eventSource: EventSource | null = null;
     try {
       eventSource = new EventSource('/api/events');
@@ -112,6 +160,45 @@ const App: React.FC = () => {
           const parsed = JSON.parse(event.data);
           if (parsed.type === 'submission:created' || parsed.type === 'submission_created') {
             setTotalSubmissionsCount(prev => prev + 1);
+          } else if (
+            parsed.type === 'exam:created' ||
+            parsed.type === 'exam:updated' ||
+            parsed.type === 'exam:deleted' ||
+            parsed.type === 'exam:status_changed'
+          ) {
+            if (currentUser) {
+              examApi.getPublishedExams(false, currentUser).then((list) => {
+                if (parsed.type === 'exam:created' && parsed.data?.test) {
+                  setTest((curr) => {
+                    if (!curr) {
+                      setSavedExamId(parsed.data.id);
+                      savedExamIdRef.current = parsed.data.id;
+                      setAutoSaveStatus('saved');
+                      return parsed.data.test;
+                    }
+                    return curr;
+                  });
+                } else if (
+                  parsed.type === 'exam:updated' &&
+                  parsed.data?.id &&
+                  parsed.data?.test &&
+                  savedExamIdRef.current &&
+                  parsed.data.id.toUpperCase() === savedExamIdRef.current.toUpperCase()
+                ) {
+                  setTest(parsed.data.test);
+                } else if (Array.isArray(list) && list.length > 0 && !savedExamIdRef.current) {
+                  setTest((curr) => {
+                    if (!curr && list[0]?.test) {
+                      setSavedExamId(list[0].id);
+                      savedExamIdRef.current = list[0].id;
+                      setAutoSaveStatus('saved');
+                      return list[0].test;
+                    }
+                    return curr;
+                  });
+                }
+              }).catch(() => {});
+            }
           }
         } catch (_) {}
       };
@@ -128,17 +215,33 @@ const App: React.FC = () => {
       };
     } catch (_) {}
 
-    // 3. Gentle background check (every 30 seconds only when tab is active)
+    // 3. Mobile wake / tab focus / network reconnect listeners
+    const handleVisibilityOrWake = () => {
+      if (document.visibilityState === 'visible') {
+        authService.syncUsersToServer().catch(() => {});
+        syncCrossDeviceData();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrWake);
+    window.addEventListener('pageshow', handleVisibilityOrWake);
+    window.addEventListener('focus', handleVisibilityOrWake);
+    window.addEventListener('online', handleVisibilityOrWake);
+
+    // 4. Gentle background check (every 20 seconds when tab is active)
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        checkSubmissions();
+        syncCrossDeviceData();
       }
-    }, 30000);
+    }, 20000);
 
     return () => {
       clearInterval(interval);
       if (eventSource) eventSource.close();
       if (bc) bc.close();
+      document.removeEventListener('visibilitychange', handleVisibilityOrWake);
+      window.removeEventListener('pageshow', handleVisibilityOrWake);
+      window.removeEventListener('focus', handleVisibilityOrWake);
+      window.removeEventListener('online', handleVisibilityOrWake);
     };
   }, [currentUser?.id]);
 
@@ -582,7 +685,7 @@ const App: React.FC = () => {
         {creationMode === 'shuffle' ? (
           <div className="space-y-6">
             {/* Top Switcher Tabs for Quick Navigation */}
-            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex items-center gap-1 shadow-inner border border-slate-300/60 max-w-xl mx-auto print:hidden">
+            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-2xl mx-auto print:hidden">
               <button
                 type="button"
                 onClick={() => setCreationMode('tn_thpt')}
@@ -615,6 +718,14 @@ const App: React.FC = () => {
                 <Shuffle className="w-3.5 h-3.5 text-purple-600" />
                 <span>Trộn đề</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('lesson_plan')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                <span>Kế hoạch bài dạy</span>
+              </button>
             </div>
 
             <ExamShuffleManager
@@ -634,11 +745,75 @@ const App: React.FC = () => {
               isSavingExam={isSavingExam}
             />
           </div>
+        ) : creationMode === 'lesson_plan' ? (
+          <div className="space-y-6">
+            {/* Top Switcher Tabs for Quick Navigation */}
+            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-2xl mx-auto print:hidden">
+              <button
+                type="button"
+                onClick={() => setCreationMode('tn_thpt')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <GraduationCap className="w-3.5 h-3.5 text-amber-600" />
+                <span>TN THPT</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('ai')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Tự động (AI)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('manual')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <UploadCloud className="w-3.5 h-3.5 text-sky-600" />
+                <span>Thủ công (Tải file)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('shuffle')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <Shuffle className="w-3.5 h-3.5 text-purple-600" />
+                <span>Trộn đề</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('lesson_plan')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all bg-white text-teal-700 shadow-sm"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                <span>Kế hoạch bài dạy</span>
+              </button>
+            </div>
+
+            <LessonPlanStudio
+              currentUser={currentUser}
+              onCreateTestFromLesson={(grade, topic, lessonTitle) => {
+                setContentBlocks([
+                  {
+                    id: Date.now().toString(),
+                    grade,
+                    topic,
+                    chapter: lessonTitle,
+                    numMultipleChoice: { knowledge: 6, comprehension: 4, application: 2 },
+                    numTrueFalse: 2,
+                    numEssay: { knowledge: 0, comprehension: 1, application: 1 },
+                  },
+                ]);
+                setCreationMode('ai');
+              }}
+            />
+          </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-1 print:hidden space-y-4">
               {/* Mode Switcher Tabs */}
-              <div className="bg-slate-200/80 p-1.5 rounded-2xl grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1 shadow-inner border border-slate-300/60">
+              <div className="bg-slate-200/80 p-1.5 rounded-2xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1 shadow-inner border border-slate-300/60">
                 <button
                   type="button"
                   onClick={() => setCreationMode('tn_thpt')}
@@ -686,6 +861,14 @@ const App: React.FC = () => {
                 >
                   <Shuffle className="w-4 h-4 text-purple-600" />
                   <span>Trộn đề</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreationMode('lesson_plan')}
+                  className="col-span-2 sm:col-span-2 lg:col-span-2 py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-teal-800 bg-teal-50/80 hover:bg-white border border-teal-200/80"
+                >
+                  <BookOpen className="w-4 h-4 text-teal-600" />
+                  <span>Kế hoạch bài dạy (Mẫu 5512 • CV 3456 • CV 2422)</span>
                 </button>
               </div>
 

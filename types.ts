@@ -219,3 +219,89 @@ export interface AuthResponse {
   user: User;
   token?: string;
 }
+
+export interface DigitalCompetency3456Item {
+  code: string; // Ví dụ: "NLS 1.1", "NLS 3.2", "NLS 5.1", "NLS 6.1"
+  domain: string; // Miền năng lực số theo CV 3456
+  indicator: string; // Chỉ báo biểu hiện cụ thể của học sinh
+  applicationInLesson: string; // Địa chỉ và cách thức tổ chức tích hợp trong bài dạy
+}
+
+export interface AiCompetency2422Item {
+  competencyArea: string; // Mạch năng lực / Định hướng theo CV 2422
+  learningObjective: string; // Mục tiêu năng lực AI dành cho học sinh trong bài
+  aiToolAndMethod: string; // Công cụ AI và cách thức GV - HS khai thác trong hoạt động học
+  ethicalAndSafetyNote: string; // Yêu cầu đạo đức AI, kiểm chứng thông tin và an toàn dữ liệu
+}
+
+export interface LessonActivity5512 {
+  id: string;
+  title: string; // Ví dụ: "Hoạt động 1: Xác định vấn đề / Khởi động"
+  durationMinutes: number;
+  objective: string; // a) Mục tiêu
+  content: string; // b) Nội dung (bám sát nội dung file SGK đính kèm)
+  product: string; // c) Sản phẩm
+  implementation: {
+    step1TransferTask: string; // Bước 1: Chuyển giao nhiệm vụ
+    step2PerformTask: string; // Bước 2: Thực hiện nhiệm vụ
+    step3ReportDiscuss: string; // Bước 3: Báo cáo, thảo luận
+    step4ConcludeJudge: string; // Bước 4: Kết luận, nhận định (Chốt kiến thức chuẩn SGK)
+  };
+  digitalCompetencyIntegration3456: string; // Tích hợp Năng lực số CV 3456 tại hoạt động này
+  aiIntegration2422: string; // Tích hợp AI CV 2422 tại hoạt động này
+}
+
+export interface LessonAssessmentRubricItem {
+  criteria: string;
+  levelGood: string;
+  levelPass: string;
+  levelNeedEffort: string;
+}
+
+export interface LessonPlan5512 {
+  id: string;
+  schoolName: string;
+  departmentName: string;
+  teacherName: string;
+  subject: string;
+  grade: string; // 'Lớp 10' | 'Lớp 11' | 'Lớp 12'
+  topic: string;
+  lessonTitle: string;
+  periods: number;
+  textbookName: string;
+  sourceFileName?: string;
+  createdAt: string;
+  objectives: {
+    knowledge: string[];
+    generalCompetencies: { name: string; description: string }[];
+    informaticsCompetencies: { code: string; name: string; description: string }[];
+    digitalCompetencies3456: DigitalCompetency3456Item[];
+    aiCompetencies2422: AiCompetency2422Item[];
+    qualities: { name: string; description: string }[];
+  };
+  equipmentAndMaterials: {
+    teacherPreparation: string[];
+    studentPreparation: string[];
+  };
+  activities: LessonActivity5512[];
+  assessmentRubric: LessonAssessmentRubricItem[];
+  teacherNotes?: string;
+}
+
+export interface LessonPlanGenerationOptions {
+  schoolName?: string;
+  departmentName?: string;
+  teacherName?: string;
+  grade: string;
+  topic: string;
+  lessonTitle: string;
+  periods: number;
+  textbookName?: string;
+  selectedDigitalDomains3456?: string[];
+  selectedAiModes2422?: string[];
+  additionalInstructions?: string;
+  fileBase64?: string;
+  fileName?: string;
+  mimeType?: string;
+}
+
