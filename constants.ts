@@ -1,0 +1,168 @@
+
+export interface Curriculum {
+  [grade: string]: {
+    [topic: string]: string[];
+  };
+}
+
+export const CURRICULUM_DATA: Curriculum = {
+  'Lớp 10': {
+    'Chủ đề 1: Máy tính và xã hội tri thức': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 1: Thông tin và xử lí thông tin',
+        'Bài 2: Vai trò của thiết bị thông minh và tin học đối với xã hội',
+        'Bài 3: Một số kiểu dữ liệu và dữ liệu văn bản',
+        'Bài 4: Hệ nhị phân và dữ liệu số nguyên',
+        'Bài 5: Dữ liệu lôgic',
+        'Bài 6: Dữ liệu âm thanh và hình ảnh',
+        'Bài 7: Thực hành sử dụng thiết bị số thông dụng',
+    ],
+    'Chủ đề 2: Mạng máy tính và Internet': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 8: Mạng máy tính trong cuộc sống hiện đại',
+        'Bài 9: An toàn trên không gian mạng',
+        'Bài 10: Thực hành khai thác tài nguyên trên Internet',
+    ],
+    'Chủ đề 3: Đạo đức, pháp luật và văn hoá trong môi trường số': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 11: Ứng xử trên môi trường số. Nghĩa vụ tôn trọng bản quyền',
+    ],
+    'Chủ đề 4: Ứng dụng tin học': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 12: Phần mềm thiết kế đồ hoạ',
+        'Bài 13: Bổ sung các đối tượng đồ hoạ',
+        'Bài 14: Làm việc với đối tượng đường và văn bản',
+        'Bài 15: Hoàn thiện hình ảnh đồ hoạ',
+    ],
+    'Chủ đề 5: Giải quyết vấn đề với sự trợ giúp của máy tính': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 16: Ngôn ngữ lập trình bậc cao và Python',
+        'Bài 17: Biến và lệnh gán',
+        'Bài 18: Các lệnh vào ra đơn giản',
+        'Bài 19: Câu lệnh rẽ nhánh if',
+        'Bài 20: Câu lệnh lặp for',
+        'Bài 21: Câu lệnh lặp while',
+        'Bài 22: Kiểu dữ liệu danh sách',
+        'Bài 23: Một số lệnh làm việc với dữ liệu danh sách',
+        'Bài 24: Xâu kí tự',
+        'Bài 25: Một số lệnh làm việc với xâu kí tự',
+        'Bài 26: Hàm trong Python',
+        'Bài 27: Tham số của hàm',
+        'Bài 28: Phạm vi của biến',
+        'Bài 29: Nhận biết lỗi chương trình',
+        'Bài 30: Kiểm thử và gỡ lỗi chương trình',
+        'Bài 31: Thực hành viết chương trình đơn giản',
+        'Bài 32: Ôn tập lập trình Python',
+    ],
+    'Chủ đề 6: Hướng nghiệp với Tin học': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 33: Nghề thiết kế đồ hoạ máy tính',
+        'Bài 34: Nghề phát triển phần mềm',
+    ],
+  },
+  'Lớp 11': {
+    'Chủ đề 1: Máy tính và xã hội tri thức': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 1: Hệ điều hành',
+        'Bài 2: Thực hành sử dụng hệ điều hành',
+        'Bài 3: Phần mềm nguồn mở và phần mềm chạy trên Internet',
+        'Bài 4: Bên trong máy tính',
+        'Bài 5: Kết nối máy tính với các thiết bị số',
+    ],
+    'Chủ đề 2: Tổ chức lưu trữ, tìm kiếm và trao đổi thông tin': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 6: Lưu trữ và chia sẻ tệp tin trên Internet',
+        'Bài 7: Thực hành tìm kiếm thông tin trên Internet',
+        'Bài 8: Thực hành nâng cao sử dụng thư điện tử và mạng xã hội',
+    ],
+    'Chủ đề 3: Đạo đức, pháp luật và văn hoá trong môi trường số': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 9: Giao tiếp an toàn trên Internet',
+    ],
+    'Chủ đề 4: Giới thiệu các hệ cơ sở dữ liệu': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 10: Lưu trữ dữ liệu và khai thác thông tin phục vụ quản lí',
+        'Bài 11: Cơ sở dữ liệu',
+        'Bài 12: Hệ quản trị cơ sở dữ liệu và hệ cơ sở dữ liệu',
+        'Bài 13: Cơ sở dữ liệu quan hệ',
+        'Bài 14: SQL - Ngôn ngữ truy vấn có cấu trúc',
+        'Bài 15: Bảo mật và an toàn hệ cơ sở dữ liệu',
+    ],
+    'Chủ đề 5: Hướng nghiệp với Tin học': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 16: Công việc quản trị cơ sở dữ liệu',
+    ],
+    'Chủ đề 6: Thực hành tạo và khai thác cơ sở dữ liệu': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 17: Quản trị cơ sở dữ liệu trên máy tính',
+        'Bài 18: Thực hành xác định cấu trúc bảng và các trường khoá',
+        'Bài 19: Thực hành tạo lập cơ sở dữ liệu và các bảng',
+        'Bài 20: Thực hành tạo lập các bảng có khoá ngoài',
+        'Bài 21: Thực hành cập nhật và truy xuất dữ liệu các bảng',
+        'Bài 22: Thực hành cập nhật bảng dữ liệu có tham chiếu',
+        'Bài 23: Thực hành truy xuất dữ liệu qua liên kết các bảng',
+        'Bài 24: Thực hành sao lưu dữ liệu',
+    ],
+    'Chủ đề 7: Phần mềm chỉnh sửa ảnh và làm video': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 25: Phần mềm chỉnh sửa ảnh',
+        'Bài 26: Công cụ tinh chỉnh màu sắc và công cụ chọn',
+        'Bài 27: Công cụ vẽ và một số ứng dụng',
+        'Bài 28: Tạo ảnh động',
+        'Bài 29: Khám phá phần mềm làm phim',
+        'Bài 30: Biên tập phim',
+        'Bài 31: Thực hành tạo phim hoạt hình',
+    ],
+  },
+  'Lớp 12': {
+    'Chủ đề 1: Máy tính và xã hội tri thức': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 1: Làm quen với Trí tuệ nhân tạo',
+        'Bài 2: Trí tuệ nhân tạo trong khoa học và đời sống',
+    ],
+    'Chủ đề 2: Mạng máy tính và Internet': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 3: Một số thiết bị mạng thông dụng',
+        'Bài 4: Giao thức mạng',
+        'Bài 5: Thực hành chia sẻ tài nguyên trên mạng',
+    ],
+    'Chủ đề 3: Đạo đức, pháp luật và văn hoá trong môi trường số': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 6: Giao tiếp và ứng xử trong không gian mạng',
+    ],
+    'Chủ đề 4: Giải quyết vấn đề với sự trợ giúp của máy tính': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 7: HTML và cấu trúc trang web',
+        'Bài 8: Định dạng văn bản',
+        'Bài 9: Tạo danh sách, bảng',
+        'Bài 10: Tạo liên kết',
+        'Bài 11: Chèn tệp tin đa phương tiện và khung nội tuyến vào trang web',
+        'Bài 12: Tạo biểu mẫu',
+        'Bài 13: Khái niệm, vai trò của CSS',
+        'Bài 14: Định dạng văn bản bằng CSS',
+        'Bài 15: Tạo màu cho chữ và nền',
+        'Bài 16: Định dạng khung',
+        'Bài 17: Các mức ưu tiên của bộ chọn',
+        'Bài 18: Thực hành tổng hợp thiết kế trang web',
+    ],
+    'Chủ đề 5: Hướng nghiệp với Tin học': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 19: Dịch vụ sửa chữa và bảo trì máy tính',
+        'Bài 20: Nhóm nghề quản trị thuộc ngành Công nghệ thông tin',
+        'Bài 21: Hội thảo hướng nghiệp',
+    ],
+    'Chủ đề 6: Máy tính và xã hội tri thức (Thực hành)': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 22: Thực hành kết nối các thiết bị số',
+    ],
+    'Chủ đề 7: Ứng dụng tin học (Thực hành)': [
+        'Tất cả các bài trong chủ đề',
+        'Bài 23: Chuẩn bị xây dựng trang web',
+        'Bài 24: Xây dựng phần đầu trang web',
+        'Bài 25: Xây dựng phần thân và chân trang web',
+        'Bài 26: Liên kết và thanh điều hướng',
+        'Bài 27: Biểu mẫu trên trang web',
+        'Bài 28: Thực hành tổng hợp',
+    ],
+  },
+};

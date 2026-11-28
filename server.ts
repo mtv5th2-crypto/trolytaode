@@ -1,0 +1,2913 @@
+import express from 'express';
+import cors from 'cors';
+import path from 'path';
+import fs from 'fs';
+import { createServer as createViteServer } from 'vite';
+import { GoogleGenAI, Type } from '@google/genai';
+import type { 
+  Test, 
+  TestGenerationOptions, 
+  PublishedExam, 
+  ExamSubmission, 
+  StudentAnswers, 
+  GradedResult,
+  GradedMCDetail,
+  GradedTFDetail,
+  GradedEssayDetail,
+  User,
+  UserRole
+} from './types.ts';
+import { 
+  getLessonTextbookReference, 
+  randomizeTestAnswers,
+  findTextbookReferenceForQuestion 
+} from './data/textbookData.ts';
+import { 
+  createStudentShuffledTest, 
+  gradeStudentShuffledSubmission, 
+  type StudentShuffledTest,
+  cleanOptionText,
+  detectCorrectOptionLetter
+} from './utils/examShuffle.ts';
+import { extractDocxTextWithAnnotations } from './utils/docxParser.ts';
+
+// Extract CLI arguments (e.g. tsx server.ts --port 3000 --host 0.0.0.0)
+const cliArgs = process.argv.slice(2);
+const portFlagIndex = cliArgs.indexOf('--port');
+let cliPort: number | null = null;
+if (portFlagIndex !== -1 && cliArgs[portFlagIndex + 1]) {
+  const p = Number(cliArgs[portFlagIndex + 1]);
+  if (!isNaN(p) && p > 0) cliPort = p;
+}
+
+// Environment constraints: Dev server must run on port 3000
+const PORT = cliPort || (process.env.NODE_ENV === 'production' && process.env.PORT ? Number(process.env.PORT) : 3000);
+const DATA_DIR = path.join(process.cwd(), 'data');
+const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
+const EXAMS_BACKUP_FILE = path.join(DATA_DIR, 'exams.backup.json');
+const SUBMISSIONS_FILE = path.join(DATA_DIR, 'submissions.json');
+const SUBMISSIONS_BACKUP_FILE = path.join(DATA_DIR, 'submissions.backup.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const USERS_BACKUP_FILE = path.join(DATA_DIR, 'users.backup.json');
+const DEFAULT_SHARED_APP_URL = 'https://ais-pre-xa4x2tyqdc6gyzgrlf5yht-632314829270.asia-southeast1.run.app';
+
+const INITIAL_DEFAULT_USERS: User[] = [
+  {
+    id: 'USR-ADMIN-01',
+    username: 'admin',
+    password: '123',
+    fullName: 'Thầy Mai Thanh Vũ',
+    email: 'MTV5TH2@gmail.com',
+    role: 'admin',
+    subject: 'Tin học THPT (GDPT 2018)',
+    phone: '0912345678',
+    createdAt: '2026-09-01T08:00:00.000Z',
+    lastLogin: '2026-10-29T08:00:00.000Z',
+    isActive: true,
+    isRoot: true,
+  }
+];
+
+function getSyncedUsers(): User[] {
+  let list = loadJsonFile<User[]>(USERS_FILE, []);
+  if (!Array.isArray(list) || list.length === 0) {
+    // Check backup file first before falling back to default
+    const backupList = loadJsonFile<User[]>(USERS_BACKUP_FILE, []);
+    if (Array.isArray(backupList) && backupList.length > 0) {
+      list = backupList;
+      saveJsonFile(USERS_FILE, list);
+      return list;
+    }
+    list = [...INITIAL_DEFAULT_USERS];
+    saveJsonFile(USERS_FILE, list);
+    saveJsonFile(USERS_BACKUP_FILE, list);
+    return list;
+  }
+  const hasAdmin = list.some(u => u && (u.id === 'USR-ADMIN-01' || u.username?.toLowerCase() === 'admin'));
+  if (!hasAdmin) {
+    list.unshift(INITIAL_DEFAULT_USERS[0]);
+    saveJsonFile(USERS_FILE, list);
+    saveJsonFile(USERS_BACKUP_FILE, list);
+  }
+  return list;
+}
+
+// Ensure data directory and files exist
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function loadJsonFile<T>(filePath: string, defaultValue: T): T {
+  try {
+    if (fs.existsSync(filePath)) {
+      const content = fs.readFileSync(filePath, 'utf-8');
+      return JSON.parse(content);
+    }
+  } catch (err) {
+    console.error(`Error reading ${filePath}:`, err);
+  }
+  return defaultValue;
+}
+
+function saveJsonFile<T>(filePath: string, data: T): boolean {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const serialized = JSON.stringify(data, null, 2);
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+    fs.writeFileSync(tmpPath, serialized, 'utf-8');
+    fs.renameSync(tmpPath, filePath);
+    return true;
+  } catch (err) {
+    console.error(`Error writing ${filePath}:`, err);
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+      return true;
+    } catch (fallbackErr) {
+      console.error(`Fallback write failed for ${filePath}:`, fallbackErr);
+      return false;
+    }
+  }
+}
+
+// In-memory state synchronized with filesystem
+let exams: PublishedExam[] = loadJsonFile<PublishedExam[]>(EXAMS_FILE, []);
+let submissions: ExamSubmission[] = loadJsonFile<ExamSubmission[]>(SUBMISSIONS_FILE, []);
+const deletedExamIds = new Set<string>();
+
+function isExamOwnerMatch(
+  exam: PublishedExam,
+  callerUserId: string,
+  callerUsername: string,
+  callerRole: string
+): boolean {
+  if (callerRole === 'admin') return true;
+  const ownerId = (exam.createdBy || 'USR-ADMIN-01').trim();
+  const ownerUsername = (exam.createdByUsername || '').trim().toLowerCase();
+  const cleanCallerId = (callerUserId || '').trim();
+  const cleanCallerUsername = (callerUsername || '').trim().toLowerCase();
+  if (cleanCallerId && ownerId === cleanCallerId) return true;
+  if (cleanCallerUsername && ownerUsername && ownerUsername === cleanCallerUsername) return true;
+  return false;
+}
+
+function persistExamsToDisk(list: PublishedExam[]): void {
+  exams = list.sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  saveJsonFile(EXAMS_FILE, exams);
+  saveJsonFile(EXAMS_BACKUP_FILE, exams);
+}
+
+function getSyncedExams(): PublishedExam[] {
+  let disk = loadJsonFile<PublishedExam[]>(EXAMS_FILE, []);
+  if (!Array.isArray(disk) || disk.length === 0) {
+    const backupList = loadJsonFile<PublishedExam[]>(EXAMS_BACKUP_FILE, []);
+    if (Array.isArray(backupList) && backupList.length > 0) {
+      disk = backupList;
+      saveJsonFile(EXAMS_FILE, disk);
+    }
+  }
+
+  // Safe merge: never lose in-memory newly created exams if disk read lags or fails
+  const mergedMap = new Map<string, PublishedExam>();
+  if (Array.isArray(disk)) {
+    for (const e of disk) {
+      if (!e || !e.id) continue;
+      const cleanId = e.id.trim().toUpperCase();
+      if (deletedExamIds.has(cleanId)) continue;
+      mergedMap.set(cleanId, {
+        ...e,
+        id: cleanId,
+        isArchived: e.isArchived !== undefined ? e.isArchived : true,
+        archivedAt: e.archivedAt || e.createdAt || new Date().toISOString(),
+        createdBy: e.createdBy || 'USR-ADMIN-01',
+        createdByName: e.createdByName || 'Thầy Mai Thanh Vũ',
+        createdByUsername: e.createdByUsername || 'admin',
+      });
+    }
+  }
+
+  let memoryHadExtra = false;
+  if (Array.isArray(exams)) {
+    for (const memExam of exams) {
+      if (!memExam || !memExam.id) continue;
+      const cleanId = memExam.id.trim().toUpperCase();
+      if (deletedExamIds.has(cleanId)) continue;
+      const diskExam = mergedMap.get(cleanId);
+      if (!diskExam) {
+        mergedMap.set(cleanId, { ...memExam, id: cleanId });
+        memoryHadExtra = true;
+      } else {
+        const memUpdated = new Date((memExam as any).updatedAt || memExam.createdAt || 0).getTime();
+        const diskUpdated = new Date((diskExam as any).updatedAt || diskExam.createdAt || 0).getTime();
+        if (memUpdated > diskUpdated) {
+          mergedMap.set(cleanId, { ...diskExam, ...memExam, id: cleanId });
+          memoryHadExtra = true;
+        }
+      }
+    }
+  }
+
+  exams = Array.from(mergedMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+
+  if (memoryHadExtra) {
+    saveJsonFile(EXAMS_FILE, exams);
+    saveJsonFile(EXAMS_BACKUP_FILE, exams);
+  }
+
+  return exams;
+}
+
+function getSyncedSubmissions(): ExamSubmission[] {
+  let disk = loadJsonFile<ExamSubmission[]>(SUBMISSIONS_FILE, []);
+  if (!Array.isArray(disk) || disk.length === 0) {
+    const backupList = loadJsonFile<ExamSubmission[]>(SUBMISSIONS_BACKUP_FILE, []);
+    if (Array.isArray(backupList) && backupList.length > 0) {
+      disk = backupList;
+      saveJsonFile(SUBMISSIONS_FILE, disk);
+    }
+  }
+  submissions = (Array.isArray(disk) ? disk : []).sort(
+    (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+  );
+  return submissions;
+}
+
+function saveSyncedSubmissions(list: ExamSubmission[]): void {
+  submissions = list.sort(
+    (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+  );
+  saveJsonFile(SUBMISSIONS_FILE, submissions);
+  saveJsonFile(SUBMISSIONS_BACKUP_FILE, submissions);
+
+  // Also keep submissionsCount in exams synchronized on disk
+  try {
+    const allExams = getSyncedExams();
+    let changed = false;
+    for (const e of allExams) {
+      const eId = (e.id || '').trim().toUpperCase();
+      const count = submissions.filter(s => (s.examId || '').trim().toUpperCase() === eId).length;
+      if (e.submissionsCount !== count) {
+        e.submissionsCount = count;
+        changed = true;
+      }
+    }
+    if (changed) {
+      exams = allExams;
+      saveJsonFile(EXAMS_FILE, exams);
+      saveJsonFile(EXAMS_BACKUP_FILE, exams);
+    }
+  } catch (_) {}
+}
+
+function normalizeChoice(val: any, options?: { A?: string; B?: string; C?: string; D?: string }): string {
+  if (val === undefined || val === null) return '';
+  return detectCorrectOptionLetter(val, options);
+}
+
+function normalizeBool(val: any): boolean | null {
+  if (val === true || val === 1 || val === '1' || val === 'true' || val === 'True' || val === 'TRUE' || val === 'Đúng' || val === 'đúng' || val === 'T') {
+    return true;
+  }
+  if (val === false || val === 0 || val === '0' || val === 'false' || val === 'False' || val === 'FALSE' || val === 'Sai' || val === 'sai' || val === 'F') {
+    return false;
+  }
+  return null;
+}
+
+// Helper to calculate standard grading
+function gradeExam(test: Test, answers: StudentAnswers): GradedResult {
+  const mcList = test.multipleChoiceQuestions || [];
+  const tfList = test.trueFalseQuestions || [];
+  const essayList = test.essayQuestions || [];
+
+  const mcTotal = mcList.length;
+  const tfTotal = tfList.length;
+  const tfStatementsTotal = tfList.reduce((acc, q) => acc + (q.statements?.length || 0), 0);
+  const essayTotal = essayList.length;
+
+  // Grade Multiple Choice
+  let mcCorrectCount = 0;
+  const mcDetails: GradedMCDetail[] = mcList.map((q, idx) => {
+    let rawStudent = answers.mc?.[idx] ?? (answers.mc as any)?.[String(idx)];
+    if (rawStudent === undefined) {
+      if (answers.mc?.[idx + 1] !== undefined || (answers.mc as any)?.[String(idx + 1)] !== undefined) {
+        if (answers.mc?.[0] === undefined && (answers.mc as any)?.['0'] === undefined) {
+          rawStudent = answers.mc?.[idx + 1] ?? (answers.mc as any)?.[String(idx + 1)];
+        }
+      }
+    }
+
+    const cleanOptions = {
+      A: cleanOptionText(q.options?.A || ''),
+      B: cleanOptionText(q.options?.B || ''),
+      C: cleanOptionText(q.options?.C || ''),
+      D: cleanOptionText(q.options?.D || ''),
+    };
+
+    const hasChoice = rawStudent !== undefined && rawStudent !== null && String(rawStudent).trim() !== '';
+    const studentChoice = hasChoice ? normalizeChoice(rawStudent, cleanOptions) : undefined;
+    const correctChoice = detectCorrectOptionLetter(q.answer, cleanOptions, q.correctAnswerText);
+    const masterCorrectText = (q.correctAnswerText || cleanOptions[correctChoice] || '').trim().toLowerCase();
+
+    let isCorrect = !!studentChoice && studentChoice === correctChoice;
+    if (!isCorrect && studentChoice && masterCorrectText) {
+      const studentText = (cleanOptions[studentChoice as 'A'|'B'|'C'|'D'] || '').trim().toLowerCase();
+      if (studentText && studentText === masterCorrectText) {
+        isCorrect = true;
+      }
+    }
+    if (isCorrect) mcCorrectCount++;
+
+    return {
+      questionIndex: idx,
+      questionText: q.question,
+      options: q.options,
+      studentChoice,
+      correctChoice,
+      isCorrect,
+      score: isCorrect ? 1 : 0,
+      explanation: q.explanation || (q as any).explanation || undefined,
+      imageUrl: q.imageUrl,
+      imagePosition: q.imagePosition,
+      optionImages: q.optionImages,
+    };
+  });
+
+  // Grade True/False (GDPT 2018 standard with 0.1, 0.25, 0.5, 1.0 or proportional)
+  let tfCorrectStatementsCount = 0;
+  let tfRawScore = 0;
+  const tfDetails: GradedTFDetail[] = tfList.map((q, qIdx) => {
+    let correctInQuestion = 0;
+    const statements = (q.statements || []).map((s, sIdx) => {
+      const studentVal = normalizeBool(answers.tf?.[qIdx]?.[sIdx]);
+      const correctVal = normalizeBool(s.answer);
+      const isCorrect = studentVal !== null && correctVal !== null && studentVal === correctVal;
+      if (isCorrect) {
+        correctInQuestion++;
+        tfCorrectStatementsCount++;
+      }
+      return {
+        statementIndex: sIdx,
+        statementText: s.statement,
+        studentChoice: studentVal,
+        correctChoice: correctVal,
+        isCorrect,
+        explanation: s.explanation || (s as any).explanation || undefined,
+      };
+    });
+
+    // GDPT 2018 rubric per question:
+    // 1 statement correct: 0.1 pts
+    // 2 statements correct: 0.25 pts
+    // 3 statements correct: 0.5 pts
+    // 4 statements correct: 1.0 pts
+    let qScore = 0;
+    if (correctInQuestion === 1) qScore = 0.1;
+    else if (correctInQuestion === 2) qScore = 0.25;
+    else if (correctInQuestion === 3) qScore = 0.5;
+    else if (correctInQuestion >= 4) qScore = 1.0;
+    tfRawScore += qScore;
+
+    return {
+      questionIndex: qIdx,
+      scenario: q.scenario,
+      statements,
+      correctStatementsCount: correctInQuestion,
+      totalStatements: statements.length,
+      score: qScore,
+      explanation: q.explanation || (q as any).explanation || undefined,
+    };
+  });
+
+  // Grade Essay (record student answers; default 0 until teacher grades)
+  const essayDetails: GradedEssayDetail[] = essayList.map((q, idx) => {
+    const studentAns = answers.essay?.[idx] || '';
+    return {
+      questionIndex: idx,
+      questionText: q.question,
+      studentAnswer: studentAns,
+      suggestedAnswer: q.suggestedAnswer,
+      score: 0,
+    };
+  });
+
+  // Compute 10-point scale
+  // Weights based on composition:
+  // If only MC: MC is 10 pts
+  // If MC + TF: MC is 6 pts, TF is 4 pts (or proportional if counts differ)
+  // If MC + TF + Essay: MC is 4 pts, TF is 3 pts, Essay is 3 pts
+  let mcMaxScore = 0;
+  let tfMaxScore = 0;
+  let essayMaxScore = 0;
+
+  if (mcTotal > 0 && tfTotal === 0 && essayTotal === 0) {
+    mcMaxScore = 10;
+  } else if (mcTotal === 0 && tfTotal > 0 && essayTotal === 0) {
+    tfMaxScore = 10;
+  } else if (mcTotal > 0 && tfTotal > 0 && essayTotal === 0) {
+    mcMaxScore = 6;
+    tfMaxScore = 4;
+  } else if (mcTotal > 0 && tfTotal === 0 && essayTotal > 0) {
+    mcMaxScore = 7;
+    essayMaxScore = 3;
+  } else if (mcTotal === 0 && tfTotal > 0 && essayTotal > 0) {
+    tfMaxScore = 6;
+    essayMaxScore = 4;
+  } else if (mcTotal > 0 && tfTotal > 0 && essayTotal > 0) {
+    mcMaxScore = 4.5;
+    tfMaxScore = 3.5;
+    essayMaxScore = 2.0;
+  } else {
+    mcMaxScore = 10;
+  }
+
+  const mcScore = mcTotal > 0 ? (mcCorrectCount / mcTotal) * mcMaxScore : 0;
+  
+  // Calculate TF score: if standard 4 questions, raw score is 0..4.0
+  let tfScore = 0;
+  if (tfTotal > 0) {
+    if (tfTotal === 4 && tfMaxScore === 4) {
+      tfScore = tfRawScore;
+    } else {
+      tfScore = (tfRawScore / tfTotal) * tfMaxScore;
+    }
+  }
+
+  const essayScore = 0; // pending teacher grading
+
+  // Update detail scores proportionally
+  const mcUnitScore = mcTotal > 0 ? mcMaxScore / mcTotal : 0;
+  mcDetails.forEach(d => {
+    d.score = d.isCorrect ? Number(mcUnitScore.toFixed(2)) : 0;
+  });
+
+  const totalScore = Number(Math.min(10, mcScore + tfScore + essayScore).toFixed(1));
+
+  return {
+    totalScore,
+    maxScore: 10,
+    mcScore: Number(mcScore.toFixed(1)),
+    mcMaxScore,
+    mcCorrectCount,
+    mcTotalCount: mcTotal,
+    tfScore: Number(tfScore.toFixed(2)),
+    tfMaxScore,
+    tfCorrectCount: tfCorrectStatementsCount,
+    tfTotalCount: tfStatementsTotal,
+    essayScore: 0,
+    essayMaxScore,
+    essayCount: essayTotal,
+    mcDetails,
+    tfDetails,
+    essayDetails,
+  };
+}
+
+// Generate unique clean Exam ID
+function generateExamId(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let result = '';
+  for (let i = 0; i < 6; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+}
+
+// Gemini AI Setup for Server-Side Generation
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+const DEFAULT_CANDIDATE_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+] as const;
+
+function isTransientGeminiError(err: any): boolean {
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || err || '');
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return true;
+  return /RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED|429|503|overloaded|rate.?limit/i.test(msg);
+}
+
+function formatGeminiErrorForUser(err: any, fallbackPrefix: string): { statusCode: number; message: string } {
+  const rawMsg = String(err?.message || err || '');
+  const status = Number(err?.status || err?.code || 0);
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit|429/i.test(rawMsg)) {
+    return {
+      statusCode: 429,
+      message: `${fallbackPrefix}: Đã chạm giới hạn lượt gọi AI (429). Vui lòng đợi ít phút rồi thử lại hoặc kiểm tra khóa API / gói hạn mức trong Settings > Secrets.`,
+    };
+  }
+  if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(rawMsg)) {
+    return {
+      statusCode: 403,
+      message: `${fallbackPrefix}: Khóa Gemini API không hợp lệ hoặc chưa được cấp quyền. Vui lòng kiểm tra khóa API trong Settings > Secrets.`,
+    };
+  }
+  if (status === 404 || /NOT_FOUND|is not found/i.test(rawMsg)) {
+    return {
+      statusCode: 502,
+      message: `${fallbackPrefix}: Mô hình AI tạm thời không khả dụng. Vui lòng thử lại sau ít giây.`,
+    };
+  }
+  const cleanMsg = rawMsg.length > 260 ? rawMsg.slice(0, 260) + '…' : rawMsg;
+  return {
+    statusCode: 500,
+    message: `${fallbackPrefix}${cleanMsg ? `: ${cleanMsg}` : '.'}`,
+  };
+}
+
+async function generateWithFallback(
+  contents: any,
+  config: Record<string, any> = {},
+  candidateModels: readonly string[] = DEFAULT_CANDIDATE_MODELS,
+  logContext = 'Gemini'
+): Promise<{ response: any; modelName: string }> {
+  let lastError: any = null;
+  for (const modelName of candidateModels) {
+    const isGemini4 = modelName.startsWith('gemini-4-');
+    const cleanConfig: Record<string, any> = { ...config };
+    if (isGemini4) {
+      delete cleanConfig.temperature;
+      delete cleanConfig.topP;
+      delete cleanConfig.topK;
+      delete cleanConfig.candidateCount;
+    }
+
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents,
+          config: Object.keys(cleanConfig).length > 0 ? cleanConfig : undefined,
+        });
+        return { response, modelName };
+      } catch (modelErr: any) {
+        lastError = modelErr;
+        const msg = modelErr?.message || String(modelErr);
+        console.warn(`[${logContext}] Model ${modelName} (attempt ${attempt}/${maxAttempts}) failed:`, msg);
+        if (/limit:\s*0\b/i.test(msg)) {
+          break;
+        }
+        if (attempt < maxAttempts && isTransientGeminiError(modelErr)) {
+          await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  throw lastError || new Error('Không thể nhận phản hồi từ các mô hình AI.');
+}
+
+const testSchema = {
+  type: Type.OBJECT,
+  properties: {
+    title: {
+      type: Type.STRING,
+      description: 'Tiêu đề đầy đủ của bài kiểm tra, ví dụ: "ĐỀ KIỂM TRA HỌC KỲ I - MÔN TIN HỌC LỚP 10"',
+    },
+    duration: {
+      type: Type.INTEGER,
+      description: 'Thời gian làm bài (đơn vị: phút)',
+    },
+    multipleChoiceQuestions: {
+      type: Type.ARRAY,
+      description: 'Danh sách các câu hỏi trắc nghiệm.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          question: { type: Type.STRING, description: 'Nội dung câu hỏi trắc nghiệm.' },
+          options: {
+            type: Type.OBJECT,
+            properties: {
+              A: { type: Type.STRING, description: 'Phương án A (độ dài kí tự tương đương B, C, D)' },
+              B: { type: Type.STRING, description: 'Phương án B (độ dài kí tự tương đương A, C, D)' },
+              C: { type: Type.STRING, description: 'Phương án C (độ dài kí tự tương đương A, B, D)' },
+              D: { type: Type.STRING, description: 'Phương án D (độ dài kí tự tương đương A, B, C)' },
+            },
+            required: ['A', 'B', 'C', 'D'],
+          },
+          answer: {
+            type: Type.STRING,
+            description: 'Đáp án đúng (phân bổ ngẫu nhiên hoặc bóc tách từ gạch chân/tô màu: một trong các chữ cái A, B, C, hoặc D).',
+          },
+          correctAnswerText: {
+            type: Type.STRING,
+            description: 'Nội dung văn bản thuần túy của phương án đúng được gạch chân hoặc tô màu trong tài liệu.',
+          },
+          explanation: {
+            type: Type.STRING,
+            description: 'Giải thích chi tiết, rõ ràng tại sao đáp án này là đúng dựa theo kiến thức SGK Tin học GDPT 2018.',
+          },
+          textbookPage: {
+            type: Type.STRING,
+            description: 'Vị trí trang trong SGK Tin học, ví dụ: "Trang 42 - 47, SGK Tin học 12 (Bộ Kết nối tri thức)"',
+          },
+          imageUrl: {
+            type: Type.STRING,
+            description: 'Mã hoặc URL hình ảnh của ĐỀ BÀI (ví dụ: IMG_1, IMG_2 từ thẻ [HÌNH_ẢNH_ĐỀ_BÀI: IMG_X] hoặc data URI).',
+          },
+          imagePosition: {
+            type: Type.STRING,
+            description: 'Xác định vị trí hình ảnh: "question" (ảnh thuộc về đề bài), "options" (ảnh là các phương án trả lời), hoặc "none".',
+          },
+          optionImages: {
+            type: Type.OBJECT,
+            description: 'Hình ảnh tương ứng của 4 phương án nếu bản thân phương án là hình ảnh (lấy từ các thẻ [HÌNH_ẢNH_PHƯƠNG_ÁN_A: IMG_X]...).',
+            properties: {
+              A: { type: Type.STRING, description: 'Mã ảnh hoặc URL cho phương án A' },
+              B: { type: Type.STRING, description: 'Mã ảnh hoặc URL cho phương án B' },
+              C: { type: Type.STRING, description: 'Mã ảnh hoặc URL cho phương án C' },
+              D: { type: Type.STRING, description: 'Mã ảnh hoặc URL cho phương án D' },
+            },
+          },
+          imageCaption: {
+            type: Type.STRING,
+            description: 'Chú thích hoặc tên hình vẽ minh họa nếu có.',
+          },
+          passageText: {
+            type: Type.STRING,
+            description: 'Nội dung đoạn văn đọc hiểu, bài điền từ cloze test, nội dung tờ rơi quảng cáo (flyer), tờ gấp (leaflet), thông báo (announcement) dùng chung cho một nhóm câu hỏi.',
+          },
+          passageTitle: {
+            type: Type.STRING,
+            description: 'Tiêu đề bài đọc hoặc tờ rơi nếu có (ví dụ: "PRESERVING LOCAL CRAFTS", "TEEN SUMMER VOLUNTEERING CAMP").',
+          },
+          passageInstruction: {
+            type: Type.STRING,
+            description: 'Chỉ dẫn cho nhóm câu hỏi (ví dụ: "Read the following advertisement/school announcement and mark the letter A, B, C, or D...", "Read the following passage and mark the letter A, B, C, or D...").',
+          },
+          groupId: {
+            type: Type.STRING,
+            description: 'Mã định danh nhóm bài đọc (ví dụ: "group_cloze_1", "group_reading_1", "group_reading_2").',
+          },
+          groupType: {
+            type: Type.STRING,
+            description: 'Loại nhóm: "cloze" (bài đọc điền khuyết), "reading" (bài đọc hiểu), "flyer" (tờ rơi/thông báo), hoặc "arrangement" (sắp xếp hội thoại/đoạn văn).',
+          },
+          keepQuestionOrder: {
+            type: Type.BOOLEAN,
+            description: 'True nếu các câu hỏi trong nhóm phải giữ nguyên thứ tự số (ví dụ các câu điền khuyết gắn liền với ô trống 6, 7, 8... trong bài đọc), chỉ đảo 4 phương án A, B, C, D.',
+          },
+        },
+        required: ['question', 'options', 'answer'],
+      },
+    },
+    trueFalseQuestions: {
+      type: Type.ARRAY,
+      description: 'Danh sách các câu hỏi dạng Đúng/Sai. Mỗi câu hỏi gồm 1 tình huống và 4 nhận định.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          scenario: { type: Type.STRING, description: 'Tình huống hoặc đoạn văn bản làm cơ sở cho các nhận định.' },
+          imageUrl: { type: Type.STRING, description: 'Hình ảnh hoặc sơ đồ minh họa cho tình huống nếu có.' },
+          imageCaption: { type: Type.STRING, description: 'Chú thích hình ảnh tình huống nếu có.' },
+          statements: {
+            type: Type.ARRAY,
+            description: 'Danh sách gồm chính xác 4 nhận định về tình huống trên.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                statement: { type: Type.STRING, description: 'Nội dung của nhận định.' },
+                answer: { type: Type.BOOLEAN, description: 'Đáp án cho nhận định (true cho Đúng, false cho Sai).' },
+                explanation: { type: Type.STRING, description: 'Giải thích ngắn gọn tại sao nhận định này là Đúng hoặc Sai.' },
+                textbookPage: { type: Type.STRING, description: 'Vị trí trang trong SGK Tin học chứa kiến thức nhận định này.' },
+              },
+              required: ['statement', 'answer'],
+            },
+          },
+        },
+        required: ['scenario', 'statements'],
+      },
+    },
+    essayQuestions: {
+      type: Type.ARRAY,
+      description: 'Danh sách các câu hỏi tự luận.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          question: { type: Type.STRING, description: 'Nội dung câu hỏi tự luận.' },
+          suggestedAnswer: { type: Type.STRING, description: 'Gợi ý đáp án hoặc thang điểm chi tiết cho câu hỏi tự luận.' },
+          imageUrl: { type: Type.STRING, description: 'Hình ảnh minh họa đề bài tự luận nếu có.' },
+          imageCaption: { type: Type.STRING, description: 'Chú thích hình ảnh tự luận nếu có.' },
+        },
+        required: ['question', 'suggestedAnswer'],
+      },
+    },
+    subject: {
+      type: Type.STRING,
+      description: 'Môn học của đề kiểm tra (ví dụ: "Tin học").',
+    },
+  },
+  required: ['title', 'duration', 'multipleChoiceQuestions', 'trueFalseQuestions', 'essayQuestions'],
+};
+
+async function startServer() {
+  const app = express();
+
+  app.use(cors());
+  app.use(express.json({ limit: '50mb' }));
+
+  // Disable HTTP caching for all API responses so dashboard and student views are always 100% fresh
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
+
+  // API Routes
+  app.get('/api/health', (req, res) => {
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  // AI Test Generation
+  app.post('/api/generate-test', async (req, res) => {
+    try {
+      const options: TestGenerationOptions = req.body;
+      if (!options || !options.contentBlocks || options.contentBlocks.length === 0) {
+        return res.status(400).json({ error: 'Vui lòng thêm ít nhất một nội dung vào đề.' });
+      }
+
+      const contentBlocksPrompt = options.contentBlocks.map((block, index) => {
+        const totalMC = block.numMultipleChoice.knowledge + block.numMultipleChoice.comprehension + block.numMultipleChoice.application;
+        const totalEssay = block.numEssay.knowledge + block.numEssay.comprehension + block.numEssay.application;
+        const textbookRef = getLessonTextbookReference(block.grade, block.topic, block.chapter);
+
+        return `
+---
+**PHẦN ${index + 1}: NỘI DUNG VÀ NGUỒN SÁCH GIÁO KHOA BẮT BUỘC:**
+- **Khối lớp:** ${block.grade}
+- **Chủ đề:** ${block.topic}
+- **Bài học cụ thể:** ${block.chapter}
+- **TỆP SÁCH GIÁO KHOA ĐÍNH KÈM:** "${textbookRef.textbookFile}" (${textbookRef.textbookTitle})
+- **KIẾN THỨC CỐT LÕI TRONG BÀI CỦA SGK ĐÍNH KÈM:**
+${textbookRef.keyFacts}
+- **Khái niệm trọng tâm cần khai thác:** ${textbookRef.coreConcepts.join(', ')}
+- **Số lượng câu hỏi yêu cầu cho phần này:**
+  * Trắc nghiệm (Tổng: ${totalMC} câu): ${block.numMultipleChoice.knowledge} Biết, ${block.numMultipleChoice.comprehension} Hiểu, ${block.numMultipleChoice.application} Vận dụng.
+  * Đúng/Sai (Tổng: ${block.numTrueFalse} tình huống): Mỗi tình huống có đúng 4 nhận định (true/false).
+  * Tự luận (Tổng: ${totalEssay} câu): ${block.numEssay.knowledge} Biết, ${block.numEssay.comprehension} Hiểu, ${block.numEssay.application} Vận dụng.
+---`;
+      }).join('\n');
+
+      const prompt = `
+Hãy đóng vai một chuyên gia ra đề kiểm tra bậc Trung học Phổ thông tại Việt Nam.
+Nhiệm vụ của bạn là tạo ra một đề kiểm tra hoàn chỉnh bằng tiếng Việt, bám sát tuyệt đối 5 NGUYÊN TẮC BẮT BUỘC sau đây:
+
+======================================================================
+5 NGUYÊN TẮC BẮT BUỘC PHẢI TUÂN THỦ NGHIÊM NGẶT (RẤT QUAN TRỌNG):
+======================================================================
+
+1. **NGUỒN KIẾN THỨC 100% DỰA VÀO BỘ SÁCH GIÁO KHOA "KẾT NỐI TRI THỨC VỚI CUỘC SỐNG" (NXB GIÁO DỤC VIỆT NAM):**
+   - Toàn bộ câu hỏi PHẢI lấy nội dung trực tiếp từ bộ sách giáo khoa Kết nối tri thức với cuộc sống chuẩn Chương trình GDPT 2018:
+     + "SGK_TinHoc_10_KetNoiTriThuc.pdf" đối với Lớp 10
+     + "SGK_TinHoc_11_KetNoiTriThuc.pdf" đối với Lớp 11
+     + "SGK_TinHoc_12_KetNoiTriThuc.pdf" đối với Lớp 12
+   - Mọi khái niệm, thuật ngữ, định nghĩa, tính chất, lệnh cú pháp, công thức và ví dụ minh họa PHẢI CHUẨN XÁC 100% theo bộ SGK Kết nối tri thức với cuộc sống.
+
+2. **BÁM SÁT YÊU CẦU CẦN ĐẠT (YCCĐ) CỦA BỘ GIÁO DỤC VÀ ĐÀO TẠO & ĐÚNG BÀI HỌC ĐÃ CHỌN:**
+   - Mọi câu hỏi phải đo lường đúng Yêu cầu cần đạt (YCCĐ) của Chương trình GDPT 2018 do Bộ Giáo dục và Đào tạo ban hành, phân hóa đúng mức độ Nhận biết (Biết), Thông hiểu (Hiểu), Vận dụng đã chọn.
+   - TẤT CẢ các câu hỏi tạo ra phải lấy trực tiếp từ đúng Khối lớp, Chủ đề và Bài học đã chọn; tuyệt đối KHÔNG lấy kiến thức ngoài chương trình hoặc của bài học khác.
+
+3. **4 PHƯƠNG ÁN TRẢ LỜI A, B, C, D PHẢI CÓ ĐỘ DÀI TƯƠNG ĐỒNG:**
+   - Độ dài (số từ và số kí tự) của 4 phương án A, B, C, D PHẢI TƯƠNG ĐỒNG NHAU, đồng đều về cấu trúc ngữ pháp (cùng dạng cụm danh từ, cụm động từ hoặc mệnh đề).
+   - Độ chênh lệch độ dài giữa phương án dài nhất và phương án ngắn nhất KHÔNG VƯỢT QUÁ 15% - 20%.
+   - TUYỆT ĐỐI KHÔNG để phương án đúng dài hơn hẳn (do giải thích chi tiết) hoặc ngắn bất thường so với 3 phương án nhiễu.
+
+4. **CUỐI CÂU HỎI TRẮC NGHIỆM TUYỆT ĐỐI KHÔNG CHỨA CHỮ "là gì", "thế nào", "như thế nào", "là":**
+   - Phần dẫn của MỌI câu hỏi trắc nghiệm phải là một câu hỏi hoàn chỉnh, trang trọng, KHÔNG ĐƯỢC KẾT THÚC bằng các chữ/cụm từ: "là gì", "thế nào", "như thế nào", "là" (kể cả trước dấu "?", ":", ".").
+   - ❌ TUYỆT ĐỐI TRÁNH (SAI):
+     + "Giao thức TCP/IP là gì?"
+     + "Hàm SUM hoạt động như thế nào?" / "Mạng LAN hoạt động thế nào?"
+     + "Chức năng chính của bộ nhớ RAM là:" / "Thẻ dùng để tạo liên kết trong HTML là?"
+   - ✅ BẮT BUỘC VIẾT THEO MẪU (ĐÚNG):
+     + "Phát biểu nào sau đây nêu đúng khái niệm về giao thức TCP/IP?"
+     + "Phương án nào sau đây mô tả đúng nguyên lí hoạt động của mạng LAN?"
+     + "Phương án nào sau đây nêu đúng chức năng chính của bộ nhớ RAM?"
+     + "Thẻ HTML nào sau đây được dùng để tạo siêu liên kết trên trang web?"
+
+5. **ĐÁP ÁN NGẪU NHIÊN VÀ PHÂN BỔ ĐỒNG ĐỀU:**
+   - Vị trí đáp án đúng (A, B, C hoặc D) phân bổ ngẫu nhiên và đồng đều trong toàn đề thi.
+   - Đối với câu hỏi Đúng/Sai: phân bổ cân bằng giữa nhận định Đúng (true) và Sai (false) theo đúng YCCĐ.
+
+======================================================================
+CÁC QUY TẮC SƯ PHẠM BỔ TRỢ:
+======================================================================
+- Chỉ có 1 phương án đúng duy nhất; các phương án nhiễu hợp lý, khoa học.
+- TUYỆT ĐỐI KHÔNG đưa chữ cái A., B., C., D. vào bên trong nội dung văn bản của phương án.
+- TUYỆT ĐỐI KHÔNG dùng các phương án phụ thuộc vị trí như "Cả A và B đều đúng", "Tất cả các đáp án trên".
+- Trường "answer" của câu hỏi trắc nghiệm PHẢI CHỈ CHỨA DUY NHẤT một chữ cái in hoa 'A', 'B', 'C', hoặc 'D'.
+- Khi câu hỏi có chứa đoạn mã nguồn (Python, HTML, CSS, C++), trình bày mỗi lệnh/thẻ trên 1 dòng riêng bằng ký tự xuống dòng (\\n) và thụt lề đúng chuẩn (4 dấu cách) để hệ thống tự động dựng bảng mã nguồn có đánh số dòng (Dòng | Python / HTML / CSS) dạng ảnh rõ nét.
+- Thời gian làm bài: ${options.duration} phút.
+${options.title ? `- Tiêu đề đề kiểm tra bắt buộc: "${options.title.trim()}"` : ''}
+
+DANH SÁCH CÁC PHẦN NỘI DUNG ĐỀ THI ĐƯỢC YÊU CẦU:
+${contentBlocksPrompt}
+
+Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
+`;
+
+      const { response } = await generateWithFallback(
+        prompt,
+        {
+          responseMimeType: 'application/json',
+          responseSchema: testSchema,
+        },
+        DEFAULT_CANDIDATE_MODELS,
+        'GenerateTest'
+      );
+
+      const jsonText = response.text ? response.text.trim() : '{}';
+      const testData = JSON.parse(jsonText);
+
+      if (!testData || (!testData.multipleChoiceQuestions && !testData.title)) {
+        throw new Error('Không thể tạo đề từ các mô hình AI.');
+      }
+
+      if (options.title && options.title.trim()) {
+        testData.title = options.title.trim();
+      }
+
+      // Bổ sung thông tin số trang và căn cứ SGK cho từng câu hỏi
+      const firstBlock = options.contentBlocks[0];
+      const defaultGrade = firstBlock?.grade || 'Lớp 12';
+
+      testData.multipleChoiceQuestions = (testData.multipleChoiceQuestions || []).map((q: any) => {
+        const citation = findTextbookReferenceForQuestion(
+          q.question, 
+          q.options ? Object.values(q.options).join(' ') : '',
+          defaultGrade
+        );
+        const resolvedPage = q.textbookPage || citation.fullCitation;
+        let finalExpl = (q.explanation || '').trim();
+        if (!finalExpl) {
+          finalExpl = `Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): Phương án ${q.answer} là đáp án chính xác.`;
+        } else if (!/trang\s+\d+/i.test(finalExpl)) {
+          finalExpl = `[Căn cứ: ${citation.pageRange}, ${citation.textbookTitle} - ${citation.lessonName}] ${finalExpl}`;
+        }
+        return {
+          ...q,
+          textbookPage: resolvedPage,
+          explanation: finalExpl,
+        };
+      });
+
+      testData.trueFalseQuestions = (testData.trueFalseQuestions || []).map((tf: any) => {
+        const tfCitation = findTextbookReferenceForQuestion(tf.scenario, '', defaultGrade);
+        return {
+          ...tf,
+          textbookPage: tf.textbookPage || tfCitation.fullCitation,
+          statements: (tf.statements || []).map((s: any) => {
+            const sCitation = findTextbookReferenceForQuestion(s.statement, tf.scenario, defaultGrade);
+            const isTrue = s.answer === true;
+            let sExpl = (s.explanation || '').trim();
+            if (!sExpl) {
+              sExpl = `Căn cứ theo nội dung tại ${sCitation.pageRange}, ${sCitation.textbookTitle}: Nhận định này là ${isTrue ? 'ĐÚNG' : 'SAI'}.`;
+            } else if (!/trang\s+\d+/i.test(sExpl)) {
+              sExpl = `[Căn cứ: ${sCitation.pageRange}, ${sCitation.textbookTitle}] ${sExpl}`;
+            }
+            return {
+              ...s,
+              textbookPage: s.textbookPage || sCitation.fullCitation,
+              explanation: sExpl,
+            };
+          }),
+        };
+      });
+
+      // Xáo trộn đáp án ngẫu nhiên và phân bổ đồng đều
+      testData.multipleChoiceQuestions = randomizeTestAnswers(testData.multipleChoiceQuestions || []);
+      testData.trueFalseQuestions = testData.trueFalseQuestions || [];
+      testData.essayQuestions = testData.essayQuestions || [];
+
+      return res.json(testData);
+    } catch (err: any) {
+      console.error('Server generate test error:', err);
+      const formatted = formatGeminiErrorForUser(err, 'Lỗi khi tạo đề bằng AI');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  // AI TN THPT Exam Generation (Chuẩn cấu trúc Bộ GD&ĐT từ 2025+)
+  app.post('/api/generate-tn-thpt', async (req, res) => {
+    try {
+      const {
+        subject = 'Tin học',
+        title,
+        duration = 50,
+        difficulty = 'standard',
+        numMC = 24,
+        numTF = 4,
+        numShortAnswer = 0,
+        selectedTopics = [],
+        topicDistribution = [],
+        topicsFocus = '',
+      } = req.body || {};
+
+      const cleanSubject = String(subject || 'Tin học').trim();
+      const isInformatics = /tin học/i.test(cleanSubject);
+      const safeDuration = isInformatics ? 50 : (Number(duration) > 0 ? Number(duration) : 50);
+      const safeMC = isInformatics ? 24 : Math.max(0, Math.min(40, Number(numMC) || 0));
+      const safeTF = isInformatics ? 4 : Math.max(0, Math.min(8, Number(numTF) || 0));
+      const safeShort = isInformatics ? 0 : Math.max(0, Math.min(10, Number(numShortAnswer) || 0));
+
+      const DEFAULT_INFORMATICS_MATRIX: Array<{ topic: string; mcCount: number; tfCount: number; details: string }> = [
+        {
+          topic: 'Tin học 12: Chủ đề 1 - Máy tính và xã hội tri thức.',
+          mcCount: 4,
+          tfCount: 0,
+          details:
+            'SGK Tin học 12 (Kết nối tri thức): Giới thiệu Trí tuệ nhân tạo (AI), lĩnh vực ứng dụng AI (Thị giác máy tính, Xử lí ngôn ngữ tự nhiên, Chatbot AI như Copilot/ChatGPT, AI tạo sinh - Generative AI), rủi ro về an toàn thông tin và đạo đức khi phát triển AI.',
+        },
+        {
+          topic: 'Tin học 12: Chủ đề 2 - Mạng máy tính và Internet.',
+          mcCount: 2,
+          tfCount: 1,
+          details:
+            'SGK Tin học 12 (Kết nối tri thức): Chức năng các thiết bị mạng (Switch chuyển dữ liệu theo địa chỉ MAC, Router định tuyến theo IP, Access Point phát Wi-Fi, Modem), giao thức mạng (TCP/IP, HTTP/HTTPS, DNS phân giải tên miền thành IP), trình tự thao tác chia sẻ thư mục/phân quyền trên mạng LAN.',
+        },
+        {
+          topic: 'Tin học 12: Chủ đề 3 - Đạo đức, pháp luật và văn hoá trong môi trường số.',
+          mcCount: 3,
+          tfCount: 0,
+          details:
+            'SGK Tin học 12 (Kết nối tri thức): Ưu điểm của giao tiếp trên không gian mạng, cách ứng xử nhân văn khi gặp tin chưa kiểm chứng trên mạng xã hội, xử lí tình huống tôn trọng mọi người trong học tập/giao tiếp trực tuyến.',
+        },
+        {
+          topic: 'Tin học 12: Chủ đề 4 - Giải quyết vấn đề với sự trợ giúp của máy tính.',
+          mcCount: 5,
+          tfCount: 1,
+          details:
+            'SGK Tin học 12 (Kết nối tri thức): Ngôn ngữ HTML & CSS — thẻ danh sách (<ul>, <ol>, <li>), thẻ siêu liên kết nội trang/ngoại trang (<a href="#id">), biểu mẫu (<form>, <input type="text/radio/checkbox/submit">, <textarea rows cols id>), quy tắc CSS (font-size, border-style, color, background-color, padding, margin - mô hình hộp Box Model, độ ưu tiên bộ chọn #id so với .class).',
+        },
+        {
+          topic: 'Tin học 12: Chủ đề 5 - Hướng nghiệp với tin học.',
+          mcCount: 4,
+          tfCount: 0,
+          details:
+            'SGK Tin học 12 (Kết nối tri thức): Nhóm nghề dịch vụ (Sửa chữa và bảo trì máy tính) và nhóm nghề quản trị trong ngành CNTT (Quản trị mạng máy tính, Bảo mật hệ thống thông tin, Quản trị và bảo trì hệ thống, Quản trị cơ sở dữ liệu, Lập trình viên) — nhiệm vụ chính và kiến thức/kỹ năng yêu cầu.',
+        },
+        {
+          topic: 'Tin học 12: Chủ đề 6 - Máy tính và xã hội tri thức.',
+          mcCount: 1,
+          tfCount: 0,
+          details:
+            'SGK Tin học 12 (Kết nối tri thức - Tin học ứng dụng): Đơn vị đo dung lượng bộ nhớ (Bit, Byte, KB, MB, GB, TB), thông số cơ bản của thiết bị số và kết nối máy tính với các thiết bị số thông dụng (máy chiếu, ti vi thông minh, điện thoại, thiết bị IoT).',
+        },
+        {
+          topic: 'Tin học 12: Chủ đề 7 - Ứng dụng tin học.',
+          mcCount: 0,
+          tfCount: 1,
+          details:
+            'SGK Tin học 12 (Kết nối tri thức - Tin học ứng dụng): Thiết kế và xây dựng website bằng phần mềm tạo trang web — cấu trúc trang (đầu trang, thân trang, chân trang), thư viện đa phương tiện (ảnh, video), biểu mẫu trực tuyến, tối ưu dung lượng/độ phân giải ảnh và xuất bản/cập nhật lại trang web.',
+        },
+        {
+          topic: 'Tin học 11: Chủ đề 4 - Giải quyết vấn đề với sự trợ giúp của máy tính.',
+          mcCount: 2,
+          tfCount: 1,
+          details:
+            'SGK Tin học 11 (Kết nối tri thức): Hệ cơ sở dữ liệu, Hệ quản trị CSDL, CSDL quan hệ (tạo cấu trúc bảng, kiểu dữ liệu, khóa chính, khóa ngoài, liên kết bảng, đảm bảo tính nhất quán khi nhập liệu), khai thác và truy vấn dữ liệu trên nhiều bảng (chọn trường, bảng liên kết, điều kiện lọc).',
+        },
+        {
+          topic: 'Tin học 10: Chủ đề 4 - Giải quyết vấn đề với sự trợ giúp của máy tính.',
+          mcCount: 3,
+          tfCount: 0,
+          details:
+            'SGK Tin học 10 (Kết nối tri thức): Đọc hiểu và lần vết đoạn chương trình Python cơ bản (biến, phép gán, danh sách list, vòng lặp for/while, rẽ nhánh if/else, phép chia nguyên // và chia lấy dư %, tính toán kết quả biến đầu ra hoặc xác định tính chất của kết quả). CHỈ dùng Python cơ bản, KHÔNG dùng C++ hay thuật toán nâng cao định hướng CS.',
+        },
+      ];
+
+      const DETAILS_BY_TOPIC = new Map(DEFAULT_INFORMATICS_MATRIX.map(m => [m.topic, m.details]));
+
+      const normalizedDistribution: Array<{ topic: string; mcCount: number; tfCount: number }> =
+        Array.isArray(topicDistribution) && topicDistribution.length > 0
+          ? topicDistribution
+              .map((item: any) => ({
+                topic: String(item?.topic || '').trim(),
+                mcCount: Math.max(0, Number(item?.mcCount) || 0),
+                tfCount: Math.max(0, Number(item?.tfCount) || 0),
+              }))
+              .filter(item => item.topic && (item.mcCount > 0 || item.tfCount > 0))
+          : Array.isArray(selectedTopics) && selectedTopics.length > 0
+          ? (() => {
+              const chosen = DEFAULT_INFORMATICS_MATRIX.filter(m =>
+                selectedTopics.includes(m.topic)
+              );
+              const list = chosen.length > 0 ? chosen : DEFAULT_INFORMATICS_MATRIX;
+              const allocate = (weights: number[], total: number): number[] => {
+                if (list.length === 0 || total <= 0) return list.map(() => 0);
+                const sum = weights.reduce((a, b) => a + b, 0);
+                const eff = sum > 0 ? weights : list.map(() => 1);
+                const effSum = eff.reduce((a, b) => a + b, 0);
+                const raw = eff.map(w => (w / effSum) * total);
+                const floored = raw.map(v => Math.floor(v));
+                let rem = total - floored.reduce((a, b) => a + b, 0);
+                const order = raw
+                  .map((v, i) => ({ i, frac: v - floored[i], w: eff[i] }))
+                  .sort((a, b) => b.frac - a.frac || b.w - a.w);
+                for (let k = 0; k < rem; k++) {
+                  floored[order[k % order.length].i] += 1;
+                }
+                return floored;
+              };
+              const mcAlloc = allocate(list.map(m => m.mcCount), safeMC);
+              const tfAlloc = allocate(list.map(m => m.tfCount), safeTF);
+              return list.map((m, idx) => ({
+                topic: m.topic,
+                mcCount: mcAlloc[idx],
+                tfCount: tfAlloc[idx],
+              }));
+            })()
+          : DEFAULT_INFORMATICS_MATRIX.map(m => ({
+              topic: m.topic,
+              mcCount: m.mcCount,
+              tfCount: m.tfCount,
+            }));
+
+      const mcQuotaLines = normalizedDistribution
+        .filter(d => d.mcCount > 0)
+        .map(
+          (d, idx) =>
+            `  ${idx + 1}. ${d.topic} -> CHÍNH XÁC ${d.mcCount} câu trắc nghiệm.\n     Nội dung SGK: ${DETAILS_BY_TOPIC.get(d.topic) || d.topic}`
+        )
+        .join('\n');
+
+      const tfQuotaLines = normalizedDistribution
+        .filter(d => d.tfCount > 0)
+        .map(
+          (d, idx) =>
+            `  ${idx + 1}. ${d.topic} -> CHÍNH XÁC ${d.tfCount} câu Đúng/Sai (mỗi câu 1 tình huống thực tiễn + 4 ý a, b, c, d).\n     Nội dung SGK: ${DETAILS_BY_TOPIC.get(d.topic) || d.topic}`
+        )
+        .join('\n');
+
+      const topicsScopeSection = isInformatics
+        ? `MA TRẬN PHÂN BỐ SỐ LƯỢNG CÂU HỎI BẮT BUỘC THEO TỪNG CHUYÊN ĐỀ (CHUẨN ĐỀ CHÍNH THỨC TN THPT MÔN TIN HỌC — BỎ HOÀN TOÀN ĐỊNH HƯỚNG CS):
+
+* PHẦN I — 24 CÂU TRẮC NGHIỆM NHIỀU LỰA CHỌN (PHẢI ĐÚNG SỐ CÂU TỪNG CHỦ ĐỀ):
+${mcQuotaLines}
+  -> Tổng Phần I: ĐÚNG ${safeMC} câu trắc nghiệm.
+
+* PHẦN II — 4 CÂU TRẮC NGHIỆM ĐÚNG/SAI (PHẢI ĐÚNG SỐ CÂU TỪNG CHỦ ĐỀ, 100% PHẦN CHUNG + TIN HỌC ỨNG DỤNG, KHÔNG CÓ CÂU ĐỊNH HƯỚNG CS):
+${tfQuotaLines}
+  -> Tổng Phần II: ĐÚNG ${safeTF} câu Đúng/Sai (mỗi câu có đúng 4 nhận định a, b, c, d theo mức độ Biết -> Hiểu -> Vận dụng).`
+        : '';
+
+      const difficultyDesc =
+        difficulty === 'basic'
+          ? 'Mức độ Cơ bản (tập trung củng cố kiến thức nền tảng: 50% Biết, 35% Hiểu, 15% Vận dụng).'
+          : difficulty === 'advanced'
+          ? 'Mức độ Nâng cao - Phân hóa 9–10 điểm (25% Biết, 35% Hiểu, 40% Vận dụng & Vận dụng cao).'
+          : 'Chuẩn đề thi chính thức Tốt nghiệp THPT của Bộ GD&ĐT (40% Biết, 30% Hiểu, 30% Vận dụng thực tiễn).';
+
+      const finalTitle =
+        (title && String(title).trim()) ||
+        `ĐỀ THI THỬ TỐT NGHIỆP THPT - MÔN ${cleanSubject.toUpperCase()}`;
+
+      const subjectRules = isInformatics
+        ? `- Nguồn kiến thức 100% dựa vào bộ Sách giáo khoa Tin học 10, 11, 12 — bộ "Kết nối tri thức với cuộc sống" (NXB Giáo dục Việt Nam) và Yêu cầu cần đạt của Bộ GD&ĐT.
+- TUYỆT ĐỐI BỎ CÁC CÂU HỎI THEO ĐỊNH HƯỚNG KHOA HỌC MÁY TÍNH (CS):
+  + KHÔNG ra câu hỏi về học máy (Machine Learning, học có giám sát/không giám sát, tập huấn luyện/đánh giá, nhãn dữ liệu, mô hình phân lớp/hồi quy).
+  + KHÔNG ra câu hỏi về thuật toán sắp xếp/tìm kiếm nâng cao, phân hoạch mảng, đệ quy, cấu trúc dữ liệu (ngăn xếp, hàng đợi, cây, đồ thị), độ phức tạp thuật toán, hay mã nguồn C++.
+  + Với 3 câu đọc hiểu chương trình của Tin học 10 Chủ đề 4: chỉ dùng đoạn mã Python ngắn, rõ ràng, đúng kiến thức SGK Tin học 10 Kết nối tri thức (vòng lặp for/while, if/else, list, tính giá trị biến). Khi đưa đoạn mã Python, HTML hoặc CSS vào câu hỏi, trình bày mỗi dòng lệnh/thẻ trên 1 dòng riêng bằng ký tự xuống dòng (\\n) và thụt lề đúng chuẩn (4 dấu cách) để hệ thống tự động dựng bảng ảnh có cột Dòng | Python / HTML / CSS rõ nét chuẩn đề thi Bộ GD&ĐT.
+- Phần II gồm đúng 4 câu Đúng/Sai theo đúng ma trận trên (Mạng & Internet, HTML & CSS, Cơ sở dữ liệu quan hệ, Phần mềm tạo trang web).`
+        : `- Nguồn kiến thức 100% dựa vào bộ Sách giáo khoa môn ${cleanSubject} THPT — bộ "Kết nối tri thức với cuộc sống" (NXB Giáo dục Việt Nam) và bám sát Yêu cầu cần đạt của Bộ GD&ĐT.`;
+
+      const prompt = `
+Hãy đóng vai chuyên gia khảo thí và ra đề thi Tốt nghiệp THPT Quốc gia theo Chương trình GDPT 2018 của Bộ Giáo dục và Đào tạo Việt Nam.
+
+NHIỆM VỤ: Tạo một đề thi thử Tốt nghiệp THPT hoàn chỉnh môn ${cleanSubject}.
+- Tiêu đề bắt buộc: "${finalTitle}"
+- Thời gian làm bài: ${safeDuration} phút
+- Phân hóa đề: ${difficultyDesc}
+${topicsScopeSection ? `\n${topicsScopeSection}\n` : ''}
+${topicsFocus && String(topicsFocus).trim() ? `- Ghi chú trọng tâm bổ sung: ${String(topicsFocus).trim()}` : ''}
+
+NGUYÊN TẮC BẮT BUỘC PHẢI TUÂN THỦ NGHIÊM NGẶT:
+1. **DỰA VÀO BỘ SÁCH GIÁO KHOA "KẾT NỐI TRI THỨC VỚI CUỘC SỐNG" (NXB GDVN):** Mọi kiến thức, thuật ngữ, ký hiệu, dữ liệu và tình huống phải chuẩn xác theo bộ SGK Kết nối tri thức với cuộc sống.
+2. **THEO YÊU CẦU CẦN ĐẠT (YCCĐ) CỦA BỘ GIÁO DỤC VÀ ĐÀO TẠO:** Mỗi câu hỏi phải đánh giá đúng năng lực và Yêu cầu cần đạt trong Chương trình GDPT 2018, phân bố hợp lý các cấp độ Nhận biết, Thông hiểu, Vận dụng.
+3. **CÁC PHƯƠNG ÁN TRẢ LỜI CÓ ĐỘ DÀI TƯƠNG ĐỒNG:** 4 phương án A, B, C, D phải tương đồng về số từ, số kí tự (chênh lệch tối đa 15%–20%) và đồng nhất cấu trúc ngữ pháp; tuyệt đối không để đáp án đúng dài hoặc ngắn bất thường so với 3 phương án nhiễu.
+4. **CUỐI CÂU HỎI TRẮC NGHIỆM TUYỆT ĐỐI KHÔNG CHỨA CHỮ "là gì", "thế nào", "như thế nào", "là":**
+   - Mọi câu hỏi trắc nghiệm tiếng Việt phải kết thúc gọn gàng, trang trọng, TUYỆT ĐỐI KHÔNG kết thúc bằng "là gì", "thế nào", "như thế nào", hoặc "là" (kể cả trước dấu "?", ":", ".").
+   - Ví dụ SAI: "Khái niệm X là gì?", "Quá trình Y diễn ra thế nào?", "Chức năng của Z là:"
+   - Ví dụ ĐÚNG: "Phát biểu nào sau đây nêu đúng khái niệm về X?", "Phương án nào sau đây mô tả đúng quá trình Y?", "Phương án nào sau đây nêu đúng chức năng của Z?"
+
+CẤU TRÚC ĐỀ THI BẮT BUỘC:
+1. PHẦN I - Trắc nghiệm nhiều phương án lựa chọn (multipleChoiceQuestions): Chính xác ${safeMC} câu, tuân thủ đúng số lượng câu của từng chuyên đề trong ma trận ở trên.
+   - Mỗi câu chỉ có duy nhất 1 đáp án đúng (A, B, C hoặc D), KHÔNG ghi tiền tố "A.", "B.", "C.", "D." bên trong nội dung phương án.
+   - KHÔNG dùng các đáp án kiểu "Cả A và B đều đúng", "Tất cả các đáp án trên".
+   - Đáp án đúng phân bổ ngẫu nhiên, đều giữa A, B, C, D.
+   - Có giải thích (explanation) rõ ràng theo SGK Kết nối tri thức với cuộc sống cho mỗi câu.
+2. PHẦN II - Trắc nghiệm Đúng/Sai (trueFalseQuestions): Chính xác ${safeTF} câu theo đúng các chuyên đề trong ma trận ở trên (tuyệt đối KHÔNG có câu thuộc định hướng CS).
+   - Mỗi câu gồm 1 tình huống/ngữ cảnh thực tiễn (scenario) và CHÍNH XÁC 4 nhận định (statements) sắp xếp từ Biết -> Hiểu -> Vận dụng theo đúng YCCĐ.
+   - Phân bổ hợp lý giữa Đúng (true) và Sai (false), kèm giải thích cho từng nhận định.
+3. PHẦN III - Tự luận (essayQuestions): Trả về mảng rỗng [].
+
+YÊU CẦU CHUYÊN MÔN MÔN ${cleanSubject.toUpperCase()}:
+${subjectRules}
+
+Trả về duy nhất đối tượng JSON tuân thủ nghiêm ngặt schema đã cung cấp.
+`;
+
+      const { response, modelName: winningModel } = await generateWithFallback(
+        prompt,
+        {
+          responseMimeType: 'application/json',
+          responseSchema: testSchema,
+        },
+        DEFAULT_CANDIDATE_MODELS,
+        'TN THPT'
+      );
+
+      const jsonText = response.text ? response.text.trim() : '{}';
+      const testData = JSON.parse(jsonText);
+
+      if (!testData || (!testData.multipleChoiceQuestions && !testData.title)) {
+        throw new Error('Không thể tạo đề TN THPT từ các mô hình AI.');
+      }
+
+      testData.multipleChoiceQuestions = Array.isArray(testData.multipleChoiceQuestions)
+        ? testData.multipleChoiceQuestions
+        : [];
+      testData.trueFalseQuestions = Array.isArray(testData.trueFalseQuestions)
+        ? testData.trueFalseQuestions
+        : [];
+      testData.essayQuestions = Array.isArray(testData.essayQuestions)
+        ? testData.essayQuestions
+        : [];
+
+      // Đảm bảo đủ chính xác số lượng câu hỏi (VD: 24 câu TN + 4 câu Đúng/Sai cho môn Tin học)
+      const missingMC = Math.max(0, safeMC - testData.multipleChoiceQuestions.length);
+      const missingTF = Math.max(0, safeTF - testData.trueFalseQuestions.length);
+      if (missingMC > 0 || missingTF > 0) {
+        try {
+          const existingPreview = testData.multipleChoiceQuestions
+            .map((q: any) => q?.question || '')
+            .filter(Boolean)
+            .slice(0, 24)
+            .join(' | ');
+          const topUpPrompt = `
+Bổ sung thêm ĐÚNG ${missingMC} câu hỏi trắc nghiệm (multipleChoiceQuestions) và ĐÚNG ${missingTF} câu hỏi Đúng/Sai (trueFalseQuestions, mỗi câu 4 nhận định) cho đề thi TN THPT môn ${cleanSubject} (SGK Kết nối tri thức với cuộc sống, chuẩn YCCĐ Bộ GD&ĐT).
+${topicsScopeSection ? `${topicsScopeSection}\n` : ''}
+- KHÔNG trùng lặp với các câu đã có: ${existingPreview}
+- TUYỆT ĐỐI KHÔNG ra câu hỏi theo định hướng Khoa học máy tính (CS) như học máy, tập huấn luyện/đánh giá, C++, đệ quy, phân hoạch mảng, thuật toán hay cấu trúc dữ liệu nâng cao.
+- 4 phương án A, B, C, D có độ dài tương đồng (chênh lệch <= 15-20%).
+- Cuối câu hỏi trắc nghiệm TUYỆT ĐỐI KHÔNG chứa chữ "là gì", "thế nào", "như thế nào", "là".
+- essayQuestions để mảng rỗng [].
+Trả về JSON đúng schema.`;
+          const { response: topUpRes } = await generateWithFallback(
+            topUpPrompt,
+            {
+              responseMimeType: 'application/json',
+              responseSchema: testSchema,
+            },
+            [winningModel, ...DEFAULT_CANDIDATE_MODELS.filter(m => m !== winningModel)],
+            'TN THPT TopUp'
+          );
+          const extra = JSON.parse((topUpRes.text || '{}').trim());
+          if (Array.isArray(extra.multipleChoiceQuestions) && missingMC > 0) {
+            testData.multipleChoiceQuestions.push(...extra.multipleChoiceQuestions.slice(0, missingMC));
+          }
+          if (Array.isArray(extra.trueFalseQuestions) && missingTF > 0) {
+            testData.trueFalseQuestions.push(...extra.trueFalseQuestions.slice(0, missingTF));
+          }
+        } catch (topUpErr) {
+          console.warn('[TN THPT] Top-up missing questions warning:', topUpErr);
+        }
+      }
+
+      if (safeMC > 0 && testData.multipleChoiceQuestions.length > safeMC) {
+        testData.multipleChoiceQuestions = testData.multipleChoiceQuestions.slice(0, safeMC);
+      }
+      if (safeTF >= 0 && testData.trueFalseQuestions.length > safeTF) {
+        testData.trueFalseQuestions = testData.trueFalseQuestions.slice(0, safeTF);
+      }
+      if (safeShort === 0) {
+        testData.essayQuestions = [];
+      } else if (testData.essayQuestions.length > safeShort) {
+        testData.essayQuestions = testData.essayQuestions.slice(0, safeShort);
+      }
+
+      testData.title = finalTitle;
+      testData.duration = safeDuration;
+      testData.subject = cleanSubject;
+
+      testData.multipleChoiceQuestions = randomizeTestAnswers(testData.multipleChoiceQuestions || []);
+      if (isInformatics) {
+        testData.multipleChoiceQuestions = testData.multipleChoiceQuestions.map((q: any) => {
+          const citation = findTextbookReferenceForQuestion(q.question || '', '', 'Lớp 12');
+          return {
+            ...q,
+            textbookPage: q.textbookPage || citation.fullCitation,
+            explanation: q.explanation || `Căn cứ theo ${citation.pageRange}, ${citation.textbookTitle}.`,
+          };
+        });
+      }
+
+      testData.trueFalseQuestions = (testData.trueFalseQuestions || []).map((tf: any) => {
+        if (!isInformatics) return tf;
+        const tfCitation = findTextbookReferenceForQuestion(tf.scenario || '', '', 'Lớp 12');
+        return {
+          ...tf,
+          textbookPage: tf.textbookPage || tfCitation.fullCitation,
+        };
+      });
+
+      return res.json(testData);
+    } catch (err: any) {
+      console.error('Server generate TN THPT exam error:', err);
+      const formatted = formatGeminiErrorForUser(err, 'Lỗi khi tạo đề TN THPT bằng AI');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  // Manual Exam Upload & Parsing (Supports .docx and .pdf files with underlined / colored answers)
+  app.post('/api/parse-manual-test', async (req, res) => {
+    try {
+      const { fileBase64, fileName, mimeType, title, duration = 45 } = req.body;
+      if (!fileBase64 || typeof fileBase64 !== 'string') {
+        return res.status(400).json({ error: 'Không tìm thấy dữ liệu tệp tin đính kèm.' });
+      }
+
+      const cleanFileName = String(fileName || 'de_thi').toLowerCase();
+      const isDocx = cleanFileName.endsWith('.docx') || cleanFileName.endsWith('.doc');
+      const isPdf = cleanFileName.endsWith('.pdf') || (mimeType && mimeType.includes('pdf'));
+
+      let testData: any = null;
+      let docxExtractedImages: Record<string, string> = {};
+
+      // Schema bóc tách nguyên văn đề tải lên (KHÔNG áp đặt cân bằng độ dài 4 phương án như khi AI tự sinh đề)
+      const manualTestParseSchema = {
+        ...testSchema,
+        properties: {
+          ...testSchema.properties,
+          multipleChoiceQuestions: {
+            ...testSchema.properties.multipleChoiceQuestions,
+            items: {
+              ...testSchema.properties.multipleChoiceQuestions.items,
+              properties: {
+                ...testSchema.properties.multipleChoiceQuestions.items.properties,
+                question: {
+                  type: Type.STRING,
+                  description: 'Nội dung câu hỏi nguyên văn 100% y như đề gốc (không lặp lại tiền tố "Câu 1.", "Câu 2.").',
+                },
+                options: {
+                  type: Type.OBJECT,
+                  properties: {
+                    A: { type: Type.STRING, description: 'Nội dung nguyên văn 100% của phương án A y như đề gốc.' },
+                    B: { type: Type.STRING, description: 'Nội dung nguyên văn 100% của phương án B y như đề gốc.' },
+                    C: { type: Type.STRING, description: 'Nội dung nguyên văn 100% của phương án C y như đề gốc.' },
+                    D: { type: Type.STRING, description: 'Nội dung nguyên văn 100% của phương án D y như đề gốc.' },
+                  },
+                  required: ['A', 'B', 'C', 'D'],
+                },
+              },
+            },
+          },
+        },
+      };
+
+      if (isDocx) {
+        // 1. Parse Word .docx using AdmZip to find exact underline, highlight, font colors, and extract IMAGES
+        const fileBuffer = Buffer.from(fileBase64, 'base64');
+        const extracted = extractDocxTextWithAnnotations(fileBuffer);
+        docxExtractedImages = extracted.images || {};
+
+        const prompt = `
+Bạn là chuyên gia phân tích và bóc tách đề kiểm tra từ tài liệu của giáo viên môn Tin học THPT theo chương trình GDPT 2018 (SGK Kết nối tri thức với cuộc sống).
+Dưới đây là toàn bộ nội dung văn bản đề thi trích xuất từ file Word (.docx) của giáo viên:
+
+==================================================
+NỘI DUNG TÀI LIỆU TRÍCH XUẤT:
+${extracted.annotatedText}
+==================================================
+
+QUY TẮC BÓC TÁCH CÂU HỎI & ĐÁP ÁN:
+1. Đặt "subject": "Tin học" (hoặc môn học ghi trên đề thi).
+2. Bóc tách đầy đủ các phần: Trắc nghiệm nhiều lựa chọn (multipleChoiceQuestions), Trắc nghiệm Đúng/Sai (trueFalseQuestions — mỗi câu gồm tình huống và 4 nhận định a, b, c, d), và Tự luận (essayQuestions) nếu có.
+3. BẢNG ĐÁP ÁN THAM KHẢO Ở CUỐI ĐỀ THI:
+   - Nếu ở cuối tài liệu có "BẢNG ĐÁP ÁN", "ĐÁP ÁN THAM KHẢO" hoặc "HƯỚNG DẪN CHẤM" (ví dụ: 1. C | 2. D | 3. A | 4. B ...), bạn BẮT BUỘC PHẢI DÙNG BẢNG NÀY ĐỂ GÁN CHÍNH XÁC "answer" ('A' | 'B' | 'C' | 'D') cho từng câu hỏi và đúng/sai cho từng ý.
+   - Nếu không có bảng đáp án ở cuối, hãy căn cứ vào các phương án được gạch chân hoặc tô màu trong thẻ [ĐÁP_ÁN_ĐƯỢC_ĐÁNH_DẤU: ...] để xác định đáp án đúng.
+
+QUY TẮC BẮT BUỘC VỀ XỬ LÝ HÌNH ẢNH TRONG ĐỀ KIỂM TRA:
+1. XÁC NHẬN CHÍNH XÁC VAI TRÒ CỦA HÌNH ẢNH:
+   - Nếu trong văn bản xuất hiện thẻ [HÌNH_ẢNH_ĐỀ_BÀI: IMG_X]: Gán chuỗi "IMG_X" vào trường "imageUrl" của câu hỏi đó, và đặt "imagePosition": "question".
+   - Nếu xuất hiện các thẻ [HÌNH_ẢNH_PHƯƠNG_ÁN_A: IMG_X], [HÌNH_ẢNH_PHƯƠNG_ÁN_B: IMG_Y]...: Gán vào trường "optionImages", và đặt "imagePosition": "options".
+   - Nếu câu hỏi không có hình ảnh: Đặt "imagePosition": "none".
+2. ĐỒNG NHẤT TUYỆT ĐỐI GIỮA CÂU HỎI VÀ ĐÁP ÁN:
+   - Phương án đúng ("answer": "A" | "B" | "C" | "D") PHẢI tương ứng chính xác với nội dung hoặc hình ảnh của phương án đúng đó.
+
+QUY TẮC BẢO TOÀN NGUYÊN VĂN TẤT CẢ CÂU HỎI (CẢ CÂU KHÔNG CHỨA CODE VÀ CÂU CHỨA CODE):
+- VỚI CÁC CÂU HỎI KHÔNG CHỨA MÃ NGUỒN (và mọi phần lời dẫn, tình huống, phương án A/B/C/D, nhận định a/b/c/d): BẮT BUỘC sao chép NGUYÊN VĂN 100% từng câu chữ, dấu câu, chữ hoa/thường, dấu ngoặc kép, danh sách đánh số (1), (2), (3), (4), gạch đầu dòng (•), xuống dòng, lược đồ bảng CSDL (VD: HANH_KHACH(maHK, tenHK)), địa chỉ email/URL (VD: https://dha.edu.vn), phần mở rộng tệp (VD: .html), chữ in đậm (**...**) và chữ in nghiêng (*...*) Y NHƯ ĐỀ GỐC ĐÍNH KÈM.
+- TUYỆT ĐỐI KHÔNG tự ý tóm tắt, KHÔNG viết lại hay diễn đạt lại câu, KHÔNG lược bỏ chi tiết, KHÔNG thêm lời dẫn mới, KHÔNG cân bằng độ dài 4 phương án A, B, C, D và KHÔNG đảo thứ tự câu hỏi/phương án.
+- KHÔNG lặp lại tiền tố "Câu 1.", "Câu 2." ở đầu trường "question" / "scenario" và KHÔNG lặp tiền tố "a)", "b)", "c)", "d)" ở đầu trường "statement".
+- Với câu hỏi KHÔNG chứa mã nguồn lập trình: TUYỆT ĐỐI KHÔNG bọc văn bản thường, tên bảng/thuộc tính CSDL, URL, email, tên phần mềm hay phần mở rộng tệp (.html) trong dấu backtick (\`...\`) hay khối mã (\`\`\`).
+- ĐẶC BIỆT VỚI BẢNG MÃ NGUỒN PYTHON VÀ C++: BẮT BUỘC giữ nguyên 100% cách viết của từng dòng lệnh Python và C++ như trong đề gốc (giữ nguyên từng ký tự, khoảng trắng, phép toán, tên biến, dấu chấm phẩy, dấu ngoặc, số dòng và mức thụt lề chính xác — TUYỆT ĐỐI KHÔNG rút gọn, KHÔNG viết lại cú pháp như đổi \`for i in range(0, n):\` thành \`range(n)\`, hay đổi \`T = T + k * L[j]\` thành \`T += ...\`, hay đổi \`k = -1 * k\` thành \`k = -k\`).
+- Nếu câu hỏi trong đề gốc có bảng mã nguồn song song 2 cột \`Dòng | Python | C++\`, giữ nguyên cả 2 ngôn ngữ bằng 2 khối nối tiếp nhau: khối \`\`\`python\\n...\\n\`\`\` rồi ngay sau đó là khối \`\`\`cpp\\n...\\n\`\`\` (không lặp số thứ tự dòng trong nội dung lệnh) để hệ thống hiển thị lại đúng bảng 3 cột \`Dòng | Python | C++\` y hệt đề gốc.
+- Nếu có công thức dạng LaTeX hoặc ký hiệu Unicode (², ³, √, ±, ≤, ≥, ≠...), giữ nguyên định dạng, tuyệt đối KHÔNG bỏ trống bất kỳ câu hỏi hoặc phương án nào.
+
+QUY TẮC VỀ GIẢI THÍCH:
+- Trường "explanation" giải thích ngắn gọn, rõ ràng căn cứ theo kiến thức SGK Tin học GDPT 2018 (bộ Kết nối tri thức với cuộc sống).
+
+THÔNG TIN BÀI THI:
+- Tiêu đề (title): "${title || 'ĐỀ KIỂM TRA'}"
+- Thời gian làm bài (duration): ${duration || 50} phút.
+
+Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy định.
+`;
+
+        const { response } = await generateWithFallback(
+          prompt,
+          {
+            responseMimeType: 'application/json',
+            responseSchema: manualTestParseSchema,
+          },
+          DEFAULT_CANDIDATE_MODELS,
+          'DocxParsing'
+        );
+
+        const jsonText = response.text ? response.text.trim() : '{}';
+        testData = JSON.parse(jsonText);
+      } else if (isPdf) {
+        // 2. Parse PDF directly via Gemini multimodal document understanding
+        const prompt = `
+Bạn là chuyên gia phân tích và bóc tách đề kiểm tra từ file tài liệu PDF của giáo viên môn Tin học THPT theo chương trình GDPT 2018 (SGK Kết nối tri thức với cuộc sống).
+
+QUY TẮC BÓC TÁCH CÂU HỎI & ĐÁP ÁN:
+1. Đặt "subject": "Tin học" (hoặc môn học ghi trên đề thi).
+2. Bóc tách đầy đủ các phần: Trắc nghiệm nhiều lựa chọn (multipleChoiceQuestions), Trắc nghiệm Đúng/Sai (trueFalseQuestions — mỗi câu gồm tình huống và 4 nhận định a, b, c, d), và Tự luận (essayQuestions) nếu có.
+3. BẢNG ĐÁP ÁN THAM KHẢO Ở CUỐI ĐỀ THI TRONG FILE PDF:
+   - Hãy quan sát kỹ trang cuối cùng của file PDF. Nếu có "BẢNG ĐÁP ÁN", "ĐÁP ÁN THAM KHẢO" hoặc "HƯỚNG DẪN CHẤM" (ví dụ: 1. C | 2. D | 3. A | 4. B ...), bạn BẮT BUỘC PHẢI LẤY ĐÁP ÁN TỪ BẢNG NÀY ĐỂ GÁN CHÍNH XÁC "answer" ('A' | 'B' | 'C' | 'D') cho từng câu hỏi và đúng/sai cho từng ý.
+   - Nếu không có bảng đáp án ở cuối, tìm phương án nào (A, B, C hoặc D) đang được GẠCH CHÂN hoặc TÔ MÀU trong đề bài để gán đáp án đúng.
+   - Luôn điền "correctAnswerText" là nội dung của phương án đúng tương ứng.
+
+QUY TẮC BẮT BUỘC VỀ XỬ LÝ HÌNH ẢNH TRONG ĐỀ THI PDF:
+1. XÁC NHẬN CHÍNH XÁC VAI TRÒ CỦA HÌNH ẢNH:
+   - Chỉ đặt "imagePosition": "question" nếu câu hỏi thực sự có hình vẽ, đồ thị, sơ đồ mạng hoặc ảnh minh họa (KHÔNG tính bảng mã nguồn lập trình hay văn bản thuần).
+   - Nếu 4 phương án A, B, C, D là 4 hình ảnh -> Đặt "imagePosition": "options".
+   - Nếu câu hỏi chỉ có chữ / bảng mã nguồn -> Đặt "imagePosition": "none" và để trống "imageCaption".
+2. ĐỒNG NHẤT TUYỆT ĐỐI GIỮA CÂU HỎI VÀ ĐÁP ÁN:
+   - Phương án đúng ("answer": "A" | "B" | "C" | "D") PHẢI tương ứng chính xác 100% với phương án đúng trong đề hoặc bảng đáp án.
+
+QUY TẮC BẢO TOÀN NGUYÊN VĂN TẤT CẢ CÂU HỎI (CẢ CÂU KHÔNG CHỨA CODE VÀ CÂU CHỨA CODE):
+- VỚI CÁC CÂU HỎI KHÔNG CHỨA MÃ NGUỒN (và mọi phần lời dẫn, tình huống, phương án A/B/C/D, nhận định a/b/c/d): BẮT BUỘC sao chép NGUYÊN VĂN 100% từng câu chữ, dấu câu, chữ hoa/thường, dấu ngoặc kép, danh sách đánh số (1), (2), (3), (4), gạch đầu dòng (•), xuống dòng, lược đồ bảng CSDL (VD: HANH_KHACH(maHK, tenHK)), địa chỉ email/URL (VD: https://dha.edu.vn), phần mở rộng tệp (VD: .html), chữ in đậm (**...**) và chữ in nghiêng (*...*) Y NHƯ ĐỀ GỐC ĐÍNH KÈM.
+- TUYỆT ĐỐI KHÔNG tự ý tóm tắt, KHÔNG viết lại hay diễn đạt lại câu, KHÔNG lược bỏ chi tiết, KHÔNG thêm lời dẫn mới, KHÔNG cân bằng độ dài 4 phương án A, B, C, D và KHÔNG đảo thứ tự câu hỏi/phương án.
+- KHÔNG lặp lại tiền tố "Câu 1.", "Câu 2." ở đầu trường "question" / "scenario" và KHÔNG lặp tiền tố "a)", "b)", "c)", "d)" ở đầu trường "statement".
+- Với câu hỏi KHÔNG chứa mã nguồn lập trình: TUYỆT ĐỐI KHÔNG bọc văn bản thường, tên bảng/thuộc tính CSDL, URL, email, tên phần mềm hay phần mở rộng tệp (.html) trong dấu backtick (\`...\`) hay khối mã (\`\`\`).
+- ĐẶC BIỆT VỚI BẢNG MÃ NGUỒN PYTHON VÀ C++: BẮT BUỘC giữ nguyên 100% cách viết của từng dòng lệnh Python và C++ như trong đề gốc (giữ nguyên từng ký tự, khoảng trắng, phép toán, tên biến, dấu chấm phẩy, dấu ngoặc, số dòng và mức thụt lề chính xác — TUYỆT ĐỐI KHÔNG rút gọn, KHÔNG viết lại cú pháp như đổi \`for i in range(0, n):\` thành \`range(n)\`, hay đổi \`T = T + k * L[j]\` thành \`T += ...\`, hay đổi \`k = -1 * k\` thành \`k = -k\`).
+- Nếu câu hỏi trong đề PDF có bảng mã nguồn song song 2 cột \`Dòng | Python | C++\`, bóc tách nguyên văn cả 2 ngôn ngữ bằng 2 khối nối tiếp nhau: khối \`\`\`python\\n...\\n\`\`\` rồi ngay sau đó là khối \`\`\`cpp\\n...\\n\`\`\` (không lặp số thứ tự dòng trong nội dung lệnh, giữ nguyên từng khoảng trắng thụt lề) để hệ thống dựng lại đúng bảng ảnh 3 cột \`Dòng | Python | C++\` y hệt đề gốc.
+- Nếu có công thức dạng LaTeX hoặc ký hiệu Unicode (², ³, √, ±, ≤, ≥, ≠...), giữ nguyên định dạng, tuyệt đối KHÔNG bỏ trống bất kỳ câu hỏi hoặc phương án nào.
+
+QUY TẮC VỀ GIẢI THÍCH:
+- Trường "explanation" giải thích ngắn gọn, rõ ràng căn cứ theo kiến thức SGK Tin học GDPT 2018 (bộ Kết nối tri thức với cuộc sống).
+
+THÔNG TIN BÀI THI:
+- Tiêu đề (title): "${title || 'ĐỀ KIỂM TRA'}"
+- Thời gian làm bài (duration): ${duration || 50} phút.
+
+Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy định.
+`;
+
+        const { response } = await generateWithFallback(
+          [
+            {
+              inlineData: {
+                data: fileBase64,
+                mimeType: 'application/pdf',
+              },
+            },
+            {
+              text: prompt,
+            },
+          ],
+          {
+            responseMimeType: 'application/json',
+            responseSchema: manualTestParseSchema,
+          },
+          DEFAULT_CANDIDATE_MODELS,
+          'PdfParsing'
+        );
+
+        const jsonText = response.text ? response.text.trim() : '{}';
+        testData = JSON.parse(jsonText);
+      } else {
+        return res.status(400).json({ error: 'Định dạng file không được hỗ trợ. Vui lòng tải file .pdf hoặc .docx.' });
+      }
+
+      if (!testData || (!testData.multipleChoiceQuestions && !testData.trueFalseQuestions && !testData.title)) {
+        throw new Error('Không thể bóc tách nội dung đề kiểm tra từ file.');
+      }
+
+      // Helper phân giải ảnh IMG_X -> Data URI
+      function resolveImg(val: any): string | undefined {
+        if (!val || typeof val !== 'string') return undefined;
+        const trimmed = val.trim();
+        if (docxExtractedImages[trimmed]) return docxExtractedImages[trimmed];
+        const m = trimmed.match(/IMG_\d+/);
+        if (m && docxExtractedImages[m[0]]) return docxExtractedImages[m[0]];
+        if (trimmed.startsWith('data:image/') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+          return trimmed;
+        }
+        return undefined;
+      }
+
+      // Sanitize and ensure consistent questions and answers
+      testData.title = (title && String(title).trim()) ? String(title).trim() : (testData.title || 'ĐỀ KIỂM TRA TIN HỌC');
+      testData.duration = Number(testData.duration) || Number(duration) || 45;
+      testData.multipleChoiceQuestions = (testData.multipleChoiceQuestions || []).map((q: any) => {
+        const rawOptions = q.options || {};
+        let cleanA = cleanOptionText(rawOptions.A || '');
+        let cleanB = cleanOptionText(rawOptions.B || '');
+        let cleanC = cleanOptionText(rawOptions.C || '');
+        let cleanD = cleanOptionText(rawOptions.D || '');
+
+        // 1. Phục hồi hình ảnh đề bài: Từ q.imageUrl hoặc từ chuỗi [HÌNH_ẢNH_ĐỀ_BÀI: IMG_X] còn sót trong q.question
+        let resolvedImageUrl = resolveImg(q.imageUrl);
+        let cleanQuestion = (q.question || '').trim().replace(/^(?:\*\*)?(?:câu|bài)\s+\d+[\.\:\-]\s*(?:\*\*)?\s*/i, '');
+
+        const stemImgMatch = /\[HÌNH_ẢNH_ĐỀ_BÀI:\s*(IMG_\d+)\]/i.exec(cleanQuestion);
+        if (stemImgMatch) {
+          if (!resolvedImageUrl && docxExtractedImages[stemImgMatch[1]]) {
+            resolvedImageUrl = docxExtractedImages[stemImgMatch[1]];
+          }
+          cleanQuestion = cleanQuestion.replace(/\[HÌNH_ẢNH_ĐỀ_BÀI:\s*IMG_\d+\]/gi, '').trim();
+        }
+        cleanQuestion = cleanQuestion.replace(/\[HÌNH_ẢNH_[^\]]+\]/gi, '').trim();
+
+        // 2. Phục hồi hình ảnh của 4 phương án
+        const resolvedOptionImages: { A?: string; B?: string; C?: string; D?: string } = {};
+        const optKeys = ['A', 'B', 'C', 'D'] as const;
+        const currentOpts = { A: cleanA, B: cleanB, C: cleanC, D: cleanD };
+
+        optKeys.forEach(letter => {
+          let optImg = resolveImg(q.optionImages?.[letter]);
+          let text = currentOpts[letter];
+
+          const letterMatch = new RegExp(`\\[HÌNH_ẢNH_PHƯƠNG_ÁN_${letter}:\\s*(IMG_\\d+)\\]`, 'i').exec(text);
+          if (letterMatch) {
+            if (!optImg && docxExtractedImages[letterMatch[1]]) {
+              optImg = docxExtractedImages[letterMatch[1]];
+            }
+            text = text.replace(new RegExp(`\\[HÌNH_ẢNH_PHƯƠNG_ÁN_${letter}:\\s*IMG_\\d+\\]`, 'gi'), '').trim();
+          }
+
+          const genericMatch = /\[HÌNH_ẢNH_PHƯƠNG_ÁN[^:]*:\s*(IMG_\d+)\]/i.exec(text);
+          if (genericMatch) {
+            if (!optImg && docxExtractedImages[genericMatch[1]]) {
+              optImg = docxExtractedImages[genericMatch[1]];
+            }
+            text = text.replace(/\[HÌNH_ẢNH_PHƯƠNG_ÁN[^\]]*\]/gi, '').trim();
+          }
+
+          text = text.replace(/\[HÌNH_ẢNH_[^\]]+\]/gi, '').trim();
+          currentOpts[letter] = text;
+
+          if (optImg) {
+            resolvedOptionImages[letter] = optImg;
+          }
+        });
+
+        cleanA = currentOpts.A;
+        cleanB = currentOpts.B;
+        cleanC = currentOpts.C;
+        cleanD = currentOpts.D;
+        const cleanOptions = { A: cleanA, B: cleanB, C: cleanC, D: cleanD };
+
+        const hasOptionImages = Boolean(
+          resolvedOptionImages.A || resolvedOptionImages.B || resolvedOptionImages.C || resolvedOptionImages.D
+        );
+
+        // Xác định vị trí hình ảnh chuẩn xác
+        let resolvedPosition: 'question' | 'options' | 'none' = 'none';
+        if (hasOptionImages) {
+          resolvedPosition = 'options';
+        } else if (resolvedImageUrl) {
+          resolvedPosition = 'question';
+        } else if (q.imagePosition === 'question' || q.imagePosition === 'options') {
+          resolvedPosition = q.imagePosition;
+        }
+
+        // Phát hiện chuẩn xác đáp án từ gạch chân, tô màu hoặc chữ cái: ƯU TIÊN rawOptions trước
+        let normAnswer = detectCorrectOptionLetter(q.answer, rawOptions, q.correctAnswerText);
+        if (!['A', 'B', 'C', 'D'].includes(normAnswer)) {
+          normAnswer = detectCorrectOptionLetter(q.answer, cleanOptions, q.correctAnswerText);
+        }
+
+        let detectedCorrectText = cleanOptions[normAnswer] || cleanOptionText(q.correctAnswerText || '');
+        if (!detectedCorrectText && hasOptionImages) {
+          detectedCorrectText = `Hình ảnh phương án ${normAnswer}`;
+        }
+        
+        // Tự động xác định số trang và bài học trong SGK Tin học
+        const citation = findTextbookReferenceForQuestion(cleanQuestion, Object.values(cleanOptions).join(' '));
+        const resolvedTextbookPage = q.textbookPage || citation.fullCitation;
+        
+        let finalExplanation = (q.explanation || '').trim();
+        if (!finalExplanation) {
+          finalExplanation = `Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): Phương án ${normAnswer} ("${detectedCorrectText}") là đáp án chính xác theo chuẩn kiến thức bài học.`;
+        } else if (!/trang\s+\d+/i.test(finalExplanation)) {
+          finalExplanation = `[Căn cứ: ${citation.pageRange}, ${citation.textbookTitle} - ${citation.lessonName}] ${finalExplanation}`;
+        }
+
+        return {
+          question: cleanQuestion,
+          options: cleanOptions,
+          answer: normAnswer,
+          correctAnswerText: detectedCorrectText,
+          explanation: finalExplanation,
+          textbookPage: resolvedTextbookPage,
+          imageUrl: resolvedImageUrl,
+          imagePosition: resolvedPosition,
+          optionImages: hasOptionImages ? resolvedOptionImages : undefined,
+          imageCaption: q.imageCaption || undefined,
+        };
+      });
+
+      testData.trueFalseQuestions = (testData.trueFalseQuestions || []).map((tf: any) => {
+        let tfImg = resolveImg(tf.imageUrl);
+        let tfScenario = (tf.scenario || '').trim().replace(/^(?:\*\*)?(?:câu|bài)\s+\d+[\.\:\-]\s*(?:\*\*)?\s*/i, '');
+        const tfMatch = /\[HÌNH_ẢNH_ĐỀ_BÀI:\s*(IMG_\d+)\]/i.exec(tfScenario);
+        if (tfMatch) {
+          if (!tfImg && docxExtractedImages[tfMatch[1]]) {
+            tfImg = docxExtractedImages[tfMatch[1]];
+          }
+          tfScenario = tfScenario.replace(/\[HÌNH_ẢNH_ĐỀ_BÀI:\s*IMG_\d+\]/gi, '').trim();
+        }
+        tfScenario = tfScenario.replace(/\[HÌNH_ẢNH_[^\]]+\]/gi, '').trim();
+
+        const tfCitation = findTextbookReferenceForQuestion(tfScenario, (tf.statements || []).map((s: any) => s.statement).join(' '));
+        return {
+          scenario: tfScenario,
+          explanation: tf.explanation || '',
+          textbookPage: tf.textbookPage || tfCitation.fullCitation,
+          imageUrl: tfImg,
+          imageCaption: tf.imageCaption || undefined,
+          statements: (tf.statements || []).map((s: any) => {
+            const cleanStatement = String(s.statement || '').trim().replace(/^(?:\*\*)?[a-dA-D][\)\.]\s*(?:\*\*)?\s*/, '');
+            const sCitation = findTextbookReferenceForQuestion(cleanStatement, tfScenario);
+            const isAnsTrue = typeof s.answer === 'boolean' ? s.answer : true;
+            let sExplanation = (s.explanation || '').trim();
+            if (!sExplanation) {
+              sExplanation = `Căn cứ theo nội dung tại ${sCitation.pageRange}, ${sCitation.textbookTitle}: Nhận định này là ${isAnsTrue ? 'ĐÚNG' : 'SAI'}.`;
+            } else if (!/trang\s+\d+/i.test(sExplanation)) {
+              sExplanation = `[Căn cứ: ${sCitation.pageRange}, ${sCitation.textbookTitle}] ${sExplanation}`;
+            }
+            return {
+              statement: cleanStatement,
+              answer: isAnsTrue,
+              explanation: sExplanation,
+              textbookPage: s.textbookPage || sCitation.fullCitation,
+            };
+          }),
+        };
+      });
+
+      testData.essayQuestions = (testData.essayQuestions || []).map((eq: any) => {
+        let eqImg = resolveImg(eq.imageUrl);
+        let eqQ = (eq.question || '').trim().replace(/^(?:\*\*)?(?:câu|bài)\s+\d+[\.\:\-]\s*(?:\*\*)?\s*/i, '');
+        const eqMatch = /\[HÌNH_ẢNH_ĐỀ_BÀI:\s*(IMG_\d+)\]/i.exec(eqQ);
+        if (eqMatch) {
+          if (!eqImg && docxExtractedImages[eqMatch[1]]) {
+            eqImg = docxExtractedImages[eqMatch[1]];
+          }
+          eqQ = eqQ.replace(/\[HÌNH_ẢNH_ĐỀ_BÀI:\s*IMG_\d+\]/gi, '').trim();
+        }
+        eqQ = eqQ.replace(/\[HÌNH_ẢNH_[^\]]+\]/gi, '').trim();
+
+        return {
+          question: eqQ,
+          suggestedAnswer: eq.suggestedAnswer || '',
+          imageUrl: eqImg,
+          imageCaption: eq.imageCaption || undefined,
+        };
+      });
+
+      return res.json(testData);
+    } catch (err: any) {
+      console.error('Parse manual test error:', err);
+      const formatted = formatGeminiErrorForUser(err, 'Lỗi khi phân tích đề thi từ file');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  // On-demand AI explanation generator strictly grounded in attached textbooks with exact textbook page
+  app.post('/api/explain-question', async (req, res) => {
+    try {
+      const { questionText, options, correctChoice, correctText, type = 'mc', statementText, isTrue } = req.body;
+
+      // Tự động tìm kiếm và định vị chính xác bài học và số trang trong SGK Tin học
+      const citation = findTextbookReferenceForQuestion(
+        questionText || '',
+        options ? Object.values(options).join(' ') : statementText || ''
+      );
+
+      let prompt = '';
+      if (type === 'tf') {
+        prompt = `Bạn là giáo viên chuyên môn môn Tin học THPT theo chương trình GDPT 2018.
+DỰA VÀO NỘI DUNG 3 BỘ SÁCH GIÁO KHOA TIN HỌC THPT ĐÍNH KÈM (Bộ sách Kết nối tri thức với cuộc sống - NXB Giáo dục Việt Nam: Tin học 10, Tin học 11, Tin học 12).
+Tài liệu tham khảo đối chiếu: ${citation.textbookTitle}, ${citation.lessonName}, ${citation.pageRange}.
+
+Hãy giải thích ngắn gọn, súc tích và chuẩn mực khoa học (2-3 câu) vì sao nhận định sau đây là ${isTrue ? 'ĐÚNG' : 'SAI'}:
+- Tình huống bài học: "${questionText || ''}"
+- Nhận định cần xét: "${statementText || questionText}"
+- Kết luận: ${isTrue ? 'ĐÚNG' : 'SAI'}
+
+YÊU CẦU BẮT BUỘC:
+1. ĐƯA RA NỘI DUNG ĐÚNG CỦA CÂU HỎI Ở TRANG NÀO TRONG SÁCH GIÁO KHOA: Mở đầu bằng chỉ dẫn cụ thể (ví dụ: "Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): ...").
+2. Dẫn chứng căn cứ lý thuyết / quy tắc / định nghĩa chuẩn từ Sách giáo khoa Tin học THPT.
+3. Nêu rõ nguyên nhân vì sao nhận định là ${isTrue ? 'Đúng' : 'Sai'}.
+4. Trả về trực tiếp lời giải thích súc tích để giáo viên hiển thị trực tiếp khi Xem & Chấm bài thi của học sinh. Không dùng lời chào rườm rà.`;
+      } else {
+        const optSummary = options ? `\nPhương án A: ${options.A}\nPhương án B: ${options.B}\nPhương án C: ${options.C}\nPhương án D: ${options.D}` : '';
+        const answerText = correctText || (options ? options[correctChoice] : '');
+        prompt = `Bạn là giáo viên chuyên môn môn Tin học THPT theo chương trình GDPT 2018.
+DỰA VÀO NỘI DUNG 3 BỘ SÁCH GIÁO KHOA TIN HỌC THPT ĐÍNH KÈM (Bộ sách Kết nối tri thức với cuộc sống - NXB Giáo dục Việt Nam: Tin học 10, Tin học 11, Tin học 12).
+Tài liệu tham khảo đối chiếu: ${citation.textbookTitle}, ${citation.lessonName}, ${citation.pageRange}.
+
+Câu hỏi trắc nghiệm: "${questionText}"${optSummary}
+Đáp án đúng là: Phương án ${correctChoice} ("${answerText}")
+
+YÊU CẦU BẮT BUỘC:
+1. ĐƯA RA NỘI DUNG ĐÚNG CỦA CÂU HỎI Ở TRANG NÀO TRONG SÁCH GIÁO KHOA: Mở đầu bằng trích dẫn trang cụ thể trong SGK (ví dụ: "Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): ...").
+2. Dựa vào nội dung tài liệu Sách giáo khoa Tin học THPT đính kèm, giải thích chi tiết, rõ ràng (2-4 câu) tại sao Phương án ${correctChoice} ("${answerText}") là đáp án chính xác.
+3. Trích dẫn khái niệm/bài học/nguyên lý trong SGK Tin học làm căn cứ thuyết phục.
+4. Nếu cần, nêu ngắn gọn vì sao các phương án còn lại chưa đúng.
+5. Trả về trực tiếp văn bản giải thích súc tích, chuyên nghiệp để giáo viên xem trong chức năng "Xem & Chấm" bài thi.`;
+      }
+
+      let explanation = '';
+      try {
+        const { response: aiResp } = await generateWithFallback(
+          prompt,
+          {},
+          DEFAULT_CANDIDATE_MODELS,
+          'ExplainQuestion'
+        );
+        if (aiResp.text && aiResp.text.trim()) {
+          explanation = aiResp.text.trim();
+        }
+      } catch (explainErr: any) {
+        console.warn('[ExplainQuestion] AI explanation failed, using textbook citation fallback:', explainErr?.message || explainErr);
+      }
+
+      if (!explanation) {
+        const answerText = correctText || (options ? options[correctChoice] : '');
+        explanation = `Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): Phương án ${correctChoice} ("${answerText}") là đáp án chính xác theo chuẩn kiến thức bài học.`;
+      } else if (!/trang\s+\d+/i.test(explanation)) {
+        explanation = `Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): ${explanation}`;
+      }
+
+      return res.json({ 
+        explanation,
+        textbookPage: citation.fullCitation,
+        pageRange: citation.pageRange,
+        textbookTitle: citation.textbookTitle,
+        lessonName: citation.lessonName,
+      });
+    } catch (err: any) {
+      console.error('Explain question error:', err);
+      return res.status(500).json({ error: err.message || 'Lỗi khi tạo lời giải thích.' });
+    }
+  });
+
+  // Server Info endpoint to detect public URL for student access
+  app.get('/api/server-info', (req, res) => {
+    const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '').toString();
+    const rawProto = (req.headers['x-forwarded-proto'] || (req.secure ? 'https' : 'http')).toString();
+    let publicHost = rawHost;
+    
+    // Always return the exact current server URL so teacher and students connect to the same server
+    let publicBaseUrl = DEFAULT_SHARED_APP_URL;
+    if (rawHost && !rawHost.includes('localhost') && !rawHost.includes('127.0.0.1')) {
+      publicBaseUrl = `${rawProto}://${publicHost}`;
+    }
+
+    res.json({
+      host: rawHost,
+      publicHost,
+      publicBaseUrl,
+      defaultSharedUrl: DEFAULT_SHARED_APP_URL,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Real-time Server-Sent Events (SSE) for instant live updates across devices
+  const sseClients = new Set<express.Response>();
+
+  app.get('/api/events', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    res.write(`data: ${JSON.stringify({ type: 'connected', time: Date.now() })}\n\n`);
+    sseClients.add(res);
+
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch (_) {
+        clearInterval(keepAlive);
+        sseClients.delete(res);
+      }
+    }, 15000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      sseClients.delete(res);
+    });
+  });
+
+  const broadcastEvent = (type: string, data: any) => {
+    const payload = `data: ${JSON.stringify({ type, data, submission: data, timestamp: Date.now() })}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(payload);
+      } catch (_) {
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  // 1. Create and Publish Exam for Online Test
+  app.post('/api/exams', (req, res) => {
+    try {
+      const { 
+        test, 
+        allowReview = true, 
+        shuffleQuestions = true, 
+        shuffleOptions = true,
+        preventScreenExit = true,
+        maxScreenExitsAllowed = 3,
+        preferredId
+      } = req.body || {};
+
+      if (!test || typeof test !== 'object') {
+        return res.status(400).json({ error: 'Dữ liệu bài thi không hợp lệ.' });
+      }
+
+      const normalizedTest: Test = {
+        ...test,
+        title: (test.title && String(test.title).trim()) || 'ĐỀ KIỂM TRA MỚI',
+        duration: Number(test.duration) > 0 ? Number(test.duration) : 45,
+        multipleChoiceQuestions: Array.isArray(test.multipleChoiceQuestions) ? test.multipleChoiceQuestions : [],
+        trueFalseQuestions: Array.isArray(test.trueFalseQuestions) ? test.trueFalseQuestions : [],
+        essayQuestions: Array.isArray(test.essayQuestions) ? test.essayQuestions : [],
+      };
+
+      const allExams = getSyncedExams();
+
+      let examId = typeof preferredId === 'string' && preferredId.trim().length >= 4
+        ? preferredId.trim().toUpperCase()
+        : generateExamId();
+      while (allExams.some(e => (e.id || '').trim().toUpperCase() === examId)) {
+        examId = generateExamId();
+      }
+
+      deletedExamIds.delete(examId);
+
+      const authorId = (req.body?.createdBy || req.headers['x-user-id'] || 'USR-ADMIN-01').toString().trim();
+      let rawName = req.body?.createdByName || req.headers['x-user-name'] || 'Thầy Mai Thanh Vũ';
+      try {
+        rawName = decodeURIComponent(String(rawName));
+      } catch (_) {}
+      const authorUsername = (req.body?.createdByUsername || req.headers['x-user-username'] || 'admin').toString().trim();
+      const matchedAuthor = getSyncedUsers().find(
+        u => u.id === authorId || u.username.toLowerCase() === authorUsername.toLowerCase()
+      );
+      const authorSubject = (
+        req.body?.createdBySubject ||
+        matchedAuthor?.subject ||
+        normalizedTest?.subject ||
+        'TIN HỌC'
+      ).toString().trim();
+
+      const nowIso = new Date().toISOString();
+      const newExam: PublishedExam = {
+        id: examId,
+        title: normalizedTest.title,
+        duration: normalizedTest.duration,
+        createdAt: nowIso,
+        test: normalizedTest,
+        status: 'active',
+        isArchived: req.body?.isArchived !== undefined ? Boolean(req.body.isArchived) : true,
+        archivedAt: nowIso,
+        allowReview,
+        shuffleQuestions: shuffleQuestions !== false,
+        shuffleOptions: shuffleOptions !== false,
+        preventScreenExit: preventScreenExit !== false,
+        maxScreenExitsAllowed: typeof maxScreenExitsAllowed === 'number' ? maxScreenExitsAllowed : 3,
+        createdBy: authorId,
+        createdByName: String(rawName),
+        createdByUsername: authorUsername,
+        createdBySubject: authorSubject,
+      };
+
+      allExams.unshift(newExam);
+      persistExamsToDisk(allExams);
+
+      try {
+        broadcastEvent('exam:created', newExam);
+      } catch (_) {}
+
+      return res.status(201).json(newExam);
+    } catch (err: any) {
+      console.error('Publish exam error:', err);
+      return res.status(500).json({ error: 'Không thể tạo mã thi trực tuyến: ' + (err.message || 'Lỗi server') });
+    }
+  });
+
+  // 1a. Update an existing saved exam (preserves exam ID & student submissions while saving edits)
+  app.put('/api/exams/:id', (req, res) => {
+    try {
+      const cleanId = (req.params.id || '').trim().toUpperCase();
+      const { test } = req.body || {};
+      if (!test || typeof test !== 'object') {
+        return res.status(400).json({ error: 'Dữ liệu đề thi cập nhật không hợp lệ.' });
+      }
+
+      const allExams = getSyncedExams();
+      const idx = allExams.findIndex(e => (e.id || '').trim().toUpperCase() === cleanId);
+      const callerUserId = (req.headers['x-user-id'] || req.body?.createdBy || '').toString().trim();
+      const callerRole = (req.headers['x-user-role'] || '').toString().trim();
+      const callerUsername = (req.headers['x-user-username'] || req.body?.createdByUsername || '').toString().trim();
+
+      const normalizedTest: Test = {
+        ...test,
+        title: (test.title && String(test.title).trim()) || 'ĐỀ KIỂM TRA MỚI',
+        duration: Number(test.duration) > 0 ? Number(test.duration) : 45,
+        multipleChoiceQuestions: Array.isArray(test.multipleChoiceQuestions) ? test.multipleChoiceQuestions : [],
+        trueFalseQuestions: Array.isArray(test.trueFalseQuestions) ? test.trueFalseQuestions : [],
+        essayQuestions: Array.isArray(test.essayQuestions) ? test.essayQuestions : [],
+      };
+
+      if (idx === -1) {
+        // Auto-rehydrate if server container restarted and lost this exam from disk
+        deletedExamIds.delete(cleanId);
+        let rawName = req.body?.createdByName || req.headers['x-user-name'] || 'Giáo viên';
+        try { rawName = decodeURIComponent(String(rawName)); } catch (_) {}
+        const nowIso = new Date().toISOString();
+        const rehydrated: PublishedExam = {
+          id: cleanId,
+          title: normalizedTest.title,
+          duration: normalizedTest.duration,
+          createdAt: req.body?.createdAt || nowIso,
+          test: normalizedTest,
+          status: 'active',
+          isArchived: req.body?.isArchived !== undefined ? Boolean(req.body.isArchived) : true,
+          archivedAt: req.body?.archivedAt || nowIso,
+          allowReview: req.body?.allowReview !== false,
+          shuffleQuestions: req.body?.shuffleQuestions !== false,
+          shuffleOptions: req.body?.shuffleOptions !== false,
+          preventScreenExit: req.body?.preventScreenExit !== false,
+          maxScreenExitsAllowed: typeof req.body?.maxScreenExitsAllowed === 'number' ? req.body.maxScreenExitsAllowed : 3,
+          createdBy: callerUserId || 'USR-ADMIN-01',
+          createdByName: String(rawName),
+          createdByUsername: callerUsername || 'admin',
+          createdBySubject: req.body?.createdBySubject || normalizedTest.subject || 'TIN HỌC',
+        };
+        allExams.unshift(rehydrated);
+        persistExamsToDisk(allExams);
+        try { broadcastEvent('exam:created', rehydrated); } catch (_) {}
+        return res.json(rehydrated);
+      }
+
+      const existing = allExams[idx];
+      if (callerUserId && !isExamOwnerMatch(existing, callerUserId, callerUsername, callerRole)) {
+        return res.status(403).json({ error: 'Chỉ giáo viên tạo ra bài kiểm tra này mới có quyền cập nhật.' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const updatedExam: PublishedExam = {
+        ...existing,
+        title: normalizedTest.title,
+        duration: normalizedTest.duration,
+        test: normalizedTest,
+        isArchived: existing.isArchived !== undefined ? existing.isArchived : true,
+        archivedAt: existing.archivedAt || nowIso,
+        ...(req.body?.createdBySubject ? { createdBySubject: req.body.createdBySubject } : {}),
+      };
+      (updatedExam as any).updatedAt = nowIso;
+
+      allExams[idx] = updatedExam;
+      persistExamsToDisk(allExams);
+      try { broadcastEvent('exam:updated', updatedExam); } catch (_) {}
+      return res.json(updatedExam);
+    } catch (err: any) {
+      console.error('Update exam error:', err);
+      return res.status(500).json({ error: 'Không thể cập nhật đề thi: ' + (err.message || 'Lỗi server') });
+    }
+  });
+
+  // 1b. Bulk Sync Exams from Client Persistent Storage (guarantees teacher exams persist forever)
+  app.post('/api/exams/sync', (req, res) => {
+    try {
+      const clientExams: PublishedExam[] = Array.isArray(req.body)
+        ? req.body
+        : (req.body && typeof req.body === 'object' && req.body.id ? [req.body] : []);
+      if (clientExams.length === 0) {
+        return res.json({ synced: 0, total: getSyncedExams().length });
+      }
+
+      const allExams = getSyncedExams();
+      const existingMap = new Map<string, PublishedExam>();
+      for (const e of allExams) {
+        if (e && e.id) existingMap.set((e.id || '').trim().toUpperCase(), e);
+      }
+
+      let added = 0;
+      let updated = 0;
+      for (const ce of clientExams) {
+        if (!ce || !ce.id) continue;
+        const cleanId = (ce.id || '').trim().toUpperCase();
+        if (deletedExamIds.has(cleanId) && req.query.force !== 'true') continue;
+
+        if (!existingMap.has(cleanId)) {
+          deletedExamIds.delete(cleanId);
+          const createdIso = ce.createdAt || new Date().toISOString();
+          existingMap.set(cleanId, {
+            ...ce,
+            id: cleanId,
+            title: ce.title || ce.test?.title || 'ĐỀ KIỂM TRA MỚI',
+            duration: ce.duration || ce.test?.duration || 45,
+            createdAt: createdIso,
+            status: ce.status || 'active',
+            isArchived: ce.isArchived !== undefined ? ce.isArchived : true,
+            archivedAt: ce.archivedAt || createdIso,
+          });
+          added++;
+        } else {
+          const existing = existingMap.get(cleanId)!;
+          let changed = false;
+          if (ce.isArchived !== undefined && ce.isArchived !== existing.isArchived) {
+            existing.isArchived = ce.isArchived;
+            existing.archivedAt = ce.archivedAt;
+            changed = true;
+          }
+          if (ce.status && ce.status !== existing.status) {
+            existing.status = ce.status;
+            changed = true;
+          }
+          const ceUpdated = new Date((ce as any).updatedAt || ce.createdAt || 0).getTime();
+          const exUpdated = new Date((existing as any).updatedAt || existing.createdAt || 0).getTime();
+          if (ce.test && ceUpdated > exUpdated) {
+            existing.test = ce.test;
+            existing.title = ce.title || ce.test.title || existing.title;
+            existing.duration = ce.duration || ce.test.duration || existing.duration;
+            (existing as any).updatedAt = (ce as any).updatedAt || new Date().toISOString();
+            changed = true;
+          }
+          if (changed) updated++;
+        }
+      }
+
+      if (added > 0 || updated > 0) {
+        persistExamsToDisk(Array.from(existingMap.values()));
+      }
+
+      return res.json({ success: true, synced: added, updated, total: exams.length });
+    } catch (e: any) {
+      console.error('Sync exams error:', e);
+      return res.status(500).json({ error: 'Sync exams failed: ' + e.message });
+    }
+  });
+
+  // 2. Get list of published exams (filtered by account so teachers only see their own tests)
+  app.get('/api/exams', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const allExams = getSyncedExams();
+    const allSubs = getSyncedSubmissions();
+
+    const callerUserId = (req.headers['x-user-id'] || req.query.userId || '').toString().trim();
+    const callerRole = (req.headers['x-user-role'] || req.query.role || '').toString().trim();
+    const callerUsername = (req.headers['x-user-username'] || req.query.username || '').toString().trim().toLowerCase();
+    const viewAll = req.query.viewAll === 'true' && callerRole === 'admin';
+    const onlyMine = req.query.onlyMine === 'true';
+
+    // Filter for teachers (always own exams) or admin explicitly filtering to own exams
+    const shouldFilterByOwner =
+      Boolean(callerUserId || callerUsername) &&
+      !viewAll &&
+      (callerRole !== 'admin' || onlyMine);
+
+    const visibleExams = shouldFilterByOwner
+      ? allExams.filter(e => {
+          const ownerId = (e.createdBy || '').trim();
+          const ownerUsername = (e.createdByUsername || '').trim().toLowerCase();
+          return (
+            (callerUserId && ownerId === callerUserId) ||
+            (callerUsername && ownerUsername === callerUsername)
+          );
+        })
+      : allExams;
+
+    const list = visibleExams.map(e => {
+      const eId = (e.id || '').trim().toUpperCase();
+      const count = allSubs.filter(s => (s.examId || '').trim().toUpperCase() === eId).length;
+      return {
+        ...e,
+        submissionsCount: count,
+      };
+    });
+    return res.json(list);
+  });
+
+  // 3. Get single exam full detail (for admin)
+  app.get('/api/exams/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const cleanId = (req.params.id || '').trim().toUpperCase();
+    const allExams = getSyncedExams();
+    const allSubs = getSyncedSubmissions();
+    const exam = allExams.find(e => (e.id || '').trim().toUpperCase() === cleanId);
+    if (!exam) {
+      return res.status(404).json({ error: 'Không tìm thấy đề thi với mã này.' });
+    }
+    const count = allSubs.filter(s => (s.examId || '').trim().toUpperCase() === cleanId).length;
+    return res.json({ ...exam, submissionsCount: count });
+  });
+
+  // Helper to get active or specific exam
+  const findExamForStudent = (cleanId?: string) => {
+    const all = getSyncedExams();
+    if (cleanId && cleanId !== 'LATEST' && cleanId !== 'ACTIVE' && cleanId !== 'CURRENT' && cleanId !== 'DEFAULT') {
+      const match = all.find(e => (e.id || '').trim().toUpperCase() === cleanId.trim().toUpperCase());
+      return match || null;
+    }
+
+    // Fallback: Return the latest active exam, or latest exam ONLY when no specific ID was given
+    return all.find(e => e.status === 'active') || all[0] || null;
+  };
+
+  // 4. Get exam for student taking the test (ANTI-CHEAT: Randomly shuffles question order & options per student)
+  // Also supports /api/exams/latest/student
+  app.get(['/api/exams/latest/student', '/api/exams/:id/student'], (req, res) => {
+    const rawParam = req.params.id;
+    const cleanId = (Array.isArray(rawParam) ? rawParam[0] : String(rawParam || '')).trim().toUpperCase();
+    const exam = findExamForStudent(cleanId);
+    if (!exam) {
+      return res.status(404).json({ error: 'Hiện tại chưa có đề kiểm tra nào được mở.' });
+    }
+
+    if (exam.status === 'closed') {
+      return res.status(403).json({ 
+        error: 'Đề kiểm tra này hiện đã được giáo viên TẮT NỘP BÀI (Dừng nhận bài làm).',
+        isClosed: true,
+        examId: exam.id,
+        examTitle: exam.title,
+        duration: exam.duration,
+      });
+    }
+
+    // Tự động trộn đề và phương án ngẫu nhiên cho mỗi học sinh khi vào phòng thi (hoặc quét mã QR)
+    // Giữ nguyên mã đề nếu học sinh truyền lên variant (khi tải lại trang)
+    const requestedVariant = typeof req.query.variant === 'string' && req.query.variant.trim() 
+      ? req.query.variant.trim() 
+      : undefined;
+
+    const studentShuffledTest = createStudentShuffledTest(exam.test, requestedVariant, {
+      shuffleQuestions: exam.shuffleQuestions !== false,
+      shuffleOptions: exam.shuffleOptions !== false,
+    });
+
+    return res.json({
+      id: exam.id,
+      title: exam.title,
+      duration: exam.duration,
+      createdAt: exam.createdAt,
+      status: exam.status,
+      allowReview: exam.allowReview,
+      variantCode: studentShuffledTest.variantCode,
+      shuffleQuestions: exam.shuffleQuestions !== false,
+      shuffleOptions: exam.shuffleOptions !== false,
+      preventScreenExit: exam.preventScreenExit !== false,
+      maxScreenExitsAllowed: typeof exam.maxScreenExitsAllowed === 'number' ? exam.maxScreenExitsAllowed : 3,
+      test: studentShuffledTest,
+    });
+  });
+
+  // 5. Submit Exam from Student Phone (Supports both shuffled & master exams)
+  app.post(['/api/exams/submit', '/api/exams/latest/submit', '/api/exams/:id/submit'], (req, res) => {
+    try {
+      const rawParamId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const paramId = rawParamId && String(rawParamId).toLowerCase() !== 'submit' ? rawParamId : undefined;
+      const rawParam = paramId || req.body?.examId || req.params.id;
+      const cleanId = (Array.isArray(rawParam) ? rawParam[0] : String(rawParam || '')).trim().toUpperCase();
+
+      const { 
+        studentName, 
+        studentClass, 
+        studentIdCode, 
+        answers, 
+        timeSpentSeconds = 0, 
+        variantCode, 
+        shuffledTest,
+        examTitle,
+        examDuration,
+        screenExitCount = 0,
+        violationLogs = [],
+        isTimeoutSubmission = false,
+      } = req.body;
+
+      let exam = findExamForStudent(cleanId);
+
+      // Self-healing: if server restarted while student was taking the exam, reconstruct the exam from shuffledTest so submission is never lost!
+      if (!exam && shuffledTest && typeof shuffledTest === 'object') {
+        const recoveredId = (cleanId && cleanId !== 'LATEST' && cleanId !== 'SUBMIT') ? cleanId : ('EX' + Date.now().toString().slice(-4));
+        const recoveredExam: PublishedExam = {
+          id: recoveredId,
+          title: examTitle || shuffledTest.title || 'Đề kiểm tra trực tuyến',
+          createdAt: new Date().toISOString(),
+          duration: Number(examDuration) || 45,
+          status: 'active',
+          allowReview: true,
+          shuffleQuestions: true,
+          shuffleOptions: true,
+          preventScreenExit: true,
+          maxScreenExitsAllowed: 3,
+          createdBy: 'USR-ADMIN-01',
+          createdByName: 'Thầy Mai Thanh Vũ',
+          createdByUsername: 'admin',
+          test: shuffledTest,
+          submissionsCount: 0,
+        };
+        const currentExams = getSyncedExams();
+        currentExams.unshift(recoveredExam);
+        exams = currentExams;
+        saveJsonFile(EXAMS_FILE, exams);
+        saveJsonFile(EXAMS_BACKUP_FILE, exams);
+        exam = recoveredExam;
+      }
+
+      if (!exam) {
+        return res.status(404).json({ error: 'Đề thi không tồn tại.' });
+      }
+
+      if (exam.status === 'closed') {
+        return res.status(403).json({ 
+          error: 'Giáo viên đã TẮT NỘP BÀI cho đề thi này. Hệ thống không tiếp nhận thêm bài nộp mới.',
+          isClosed: true,
+          examId: exam.id,
+          examTitle: exam.title,
+        });
+      }
+
+      if (!studentName || !studentName.trim()) {
+        return res.status(400).json({ error: 'Vui lòng nhập họ và tên học sinh.' });
+      }
+
+      if (!studentClass || !studentClass.trim()) {
+        return res.status(400).json({ error: 'Vui lòng nhập lớp học.' });
+      }
+
+      const cleanName = studentName.trim();
+      const cleanClass = studentClass.trim();
+      const cleanStudentCode = (studentIdCode || '').trim();
+
+      // Ghi nhận số lần làm bài của học sinh (Lần 1, Lần 2, Lần 3...)
+      const currentSubmissions = getSyncedSubmissions();
+      const previousAttempts = currentSubmissions.filter(s => {
+        if ((s.examId || '').trim().toUpperCase() !== exam!.id.toUpperCase()) return false;
+        
+        // If student code is provided on both sides, compare student code
+        if (cleanStudentCode !== '' && s.studentIdCode && s.studentIdCode.trim() !== '') {
+          return s.studentIdCode.trim().toLowerCase() === cleanStudentCode.toLowerCase();
+        }
+
+        // Otherwise compare student full name and class
+        return (
+          s.studentName.trim().toLowerCase() === cleanName.toLowerCase() &&
+          s.studentClass.trim().toLowerCase() === cleanClass.toLowerCase()
+        );
+      });
+
+      const attemptNumber = previousAttempts.length + 1;
+
+      // Grade submission: Chấm điểm chuẩn xác theo đúng hoán vị câu hỏi & đáp án mà học sinh đã làm
+      let gradedResult: GradedResult;
+      if (shuffledTest && shuffledTest.multipleChoiceQuestions && shuffledTest.multipleChoiceQuestions.length > 0) {
+        gradedResult = gradeStudentShuffledSubmission(exam.test, shuffledTest, answers || { mc: {}, tf: {}, essay: {} });
+      } else {
+        gradedResult = gradeExam(exam.test, answers || { mc: {}, tf: {}, essay: {} });
+      }
+
+      const assignedVariant = variantCode || shuffledTest?.variantCode || '101';
+
+      const submission: ExamSubmission = {
+        id: 'sub_' + Date.now().toString() + '_' + Math.random().toString(36).substring(2, 7),
+        examId: exam.id,
+        examTitle: exam.title,
+        variantCode: assignedVariant,
+        attempt: attemptNumber,
+        studentName: cleanName,
+        studentClass: cleanClass,
+        studentIdCode: cleanStudentCode || undefined,
+        startedAt: new Date(Date.now() - (timeSpentSeconds * 1000)).toISOString(),
+        submittedAt: new Date().toISOString(),
+        timeSpentSeconds,
+        answers: answers || { mc: {}, tf: {}, essay: {} },
+        result: gradedResult,
+        screenExitCount: typeof screenExitCount === 'number' ? screenExitCount : 0,
+        violationLogs: Array.isArray(violationLogs) ? violationLogs : [],
+        isTimeoutSubmission: Boolean(isTimeoutSubmission),
+      };
+
+      currentSubmissions.unshift(submission);
+      saveSyncedSubmissions(currentSubmissions);
+
+      // Instantly notify all admin dashboards in real-time
+      broadcastEvent('submission:created', submission);
+
+      // Return graded result immediately to the student
+      return res.status(201).json(submission);
+    } catch (err: any) {
+      console.error('Submit exam error:', err);
+      return res.status(500).json({ error: 'Lỗi khi nộp bài: ' + err.message });
+    }
+  });
+
+  // Check if a student already submitted this exam
+  app.get('/api/exams/:id/check-student', (req, res) => {
+    const rawParam = req.params.id;
+    const cleanId = (Array.isArray(rawParam) ? rawParam[0] : String(rawParam || '')).trim().toUpperCase();
+    const exam = findExamForStudent(cleanId);
+    if (!exam) {
+      return res.json({ submitted: false });
+    }
+
+    const name = String(req.query.name || '').trim().toLowerCase();
+    const studentClass = String(req.query.class || '').trim().toLowerCase();
+    const code = String(req.query.code || '').trim().toLowerCase();
+
+    if (!name || !studentClass) {
+      return res.json({ submitted: false });
+    }
+
+    const allSubs = getSyncedSubmissions();
+    const matchingSubs = allSubs.filter(s => {
+      if ((s.examId || '').trim().toUpperCase() !== exam.id.toUpperCase()) return false;
+      if (code !== '' && s.studentIdCode && s.studentIdCode.trim() !== '') {
+        return s.studentIdCode.trim().toLowerCase() === code;
+      }
+      return (
+        s.studentName.trim().toLowerCase() === name &&
+        s.studentClass.trim().toLowerCase() === studentClass
+      );
+    });
+
+    if (matchingSubs.length > 0) {
+      return res.json({
+        submitted: true,
+        attemptCount: matchingSubs.length,
+        latestSubmission: matchingSubs[0],
+        submission: matchingSubs[0],
+        allSubmissions: matchingSubs,
+      });
+    }
+
+    return res.json({ submitted: false, attemptCount: 0 });
+  });
+
+  // 6. Get all submissions across exams (filtered by owner's exams for teacher)
+  app.get('/api/submissions', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const allSubs = getSyncedSubmissions();
+    const allExams = getSyncedExams();
+
+    const callerUserId = (req.headers['x-user-id'] || req.query.userId || '').toString().trim();
+    const callerRole = (req.headers['x-user-role'] || req.query.role || '').toString().trim();
+    const callerUsername = (req.headers['x-user-username'] || req.query.username || '').toString().trim();
+    const viewAll = req.query.viewAll === 'true' && callerRole === 'admin';
+    const extraExamIds = String(req.query.examIds || '')
+      .split(',')
+      .map(id => id.trim().toUpperCase())
+      .filter(Boolean);
+
+    if (callerUserId && !viewAll && callerRole !== 'admin') {
+      const myExamIds = new Set(
+        allExams
+          .filter(e => {
+            const ownerId = (e.createdBy || '').trim();
+            const ownerUsername = (e.createdByUsername || '').trim();
+            return ownerId === callerUserId || (callerUsername && ownerUsername === callerUsername);
+          })
+          .map(e => (e.id || '').trim().toUpperCase())
+      );
+      for (const extraId of extraExamIds) {
+        myExamIds.add(extraId);
+      }
+      return res.json(allSubs.filter(s => myExamIds.has((s.examId || '').trim().toUpperCase())));
+    }
+
+    return res.json(allSubs);
+  });
+
+  // 7. Get all submissions for a specific exam
+  app.get('/api/exams/:id/submissions', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const rawParam = req.params.id;
+    const cleanId = (Array.isArray(rawParam) ? rawParam[0] : String(rawParam || '')).trim().toUpperCase();
+    let targetId = cleanId;
+    if (cleanId === 'LATEST' || cleanId === 'ACTIVE' || cleanId === 'CURRENT') {
+      const exam = findExamForStudent(cleanId);
+      if (exam) targetId = exam.id.toUpperCase();
+    }
+    const allSubs = getSyncedSubmissions();
+    const examSubmissions = allSubs.filter(s => (s.examId || '').trim().toUpperCase() === targetId);
+    return res.json(examSubmissions);
+  });
+
+  // Bulk sync submissions from client local cache if needed
+  app.post('/api/submissions/sync', (req, res) => {
+    try {
+      const clientSubs: ExamSubmission[] = Array.isArray(req.body) ? req.body : [];
+      if (clientSubs.length === 0) {
+        return res.json({ synced: 0, total: getSyncedSubmissions().length });
+      }
+
+      const allSubs = getSyncedSubmissions();
+      const existingMap = new Map<string, ExamSubmission>();
+      for (const s of allSubs) {
+        if (s && s.id) existingMap.set(s.id, s);
+      }
+
+      let added = 0;
+      for (const cs of clientSubs) {
+        if (cs && cs.id && !existingMap.has(cs.id)) {
+          existingMap.set(cs.id, cs);
+          added++;
+        }
+      }
+
+      if (added > 0) {
+        const mergedList = Array.from(existingMap.values());
+        saveSyncedSubmissions(mergedList);
+      }
+
+      return res.json({ synced: added, total: submissions.length });
+    } catch (e: any) {
+      return res.status(500).json({ error: 'Sync failed: ' + e.message });
+    }
+  });
+
+  // Delete a submission
+  app.delete('/api/submissions/:subId', (req, res) => {
+    const subId = req.params.subId;
+    const allSubs = getSyncedSubmissions();
+    const beforeCount = allSubs.length;
+    const remaining = allSubs.filter(s => s.id !== subId);
+    saveSyncedSubmissions(remaining);
+    broadcastEvent('submission:deleted', { id: subId });
+    return res.json({ success: true, deleted: beforeCount > submissions.length });
+  });
+
+  // Purge any lingering dummy/mock test student accounts
+  app.post('/api/admin/clean-mock-data', (req, res) => {
+    try {
+      const mockKeywords = [
+        '123a', 'realtime_demo_mock'
+      ];
+      const allSubs = getSyncedSubmissions();
+      const realSubs = allSubs.filter(s => {
+        const name = (s.studentName || '').toLowerCase().trim();
+        return !mockKeywords.some(k => name.includes(k));
+      });
+      const removedCount = allSubs.length - realSubs.length;
+      saveSyncedSubmissions(realSubs);
+
+      broadcastEvent('submissions:purged', { removed: removedCount });
+      return res.json({ success: true, removedCount, remaining: submissions.length });
+    } catch (e: any) {
+      return res.status(500).json({ error: 'Không thể làm sạch dữ liệu: ' + e.message });
+    }
+  });
+
+  // 8. Get single submission detail
+  app.get('/api/submissions/:subId', (req, res) => {
+    const allSubs = getSyncedSubmissions();
+    const sub = allSubs.find(s => s.id === req.params.subId);
+    if (!sub) {
+      return res.status(404).json({ error: 'Không tìm thấy bài làm.' });
+    }
+    return res.json(sub);
+  });
+
+  // 9. Teacher updates essay grade or feedback
+  app.patch('/api/submissions/:subId/grade-essay', (req, res) => {
+    const allSubs = getSyncedSubmissions();
+    const sub = allSubs.find(s => s.id === req.params.subId);
+    if (!sub) {
+      return res.status(404).json({ error: 'Không tìm thấy bài làm.' });
+    }
+
+    const { questionIndex, score, feedback } = req.body;
+    if (sub.result.essayDetails[questionIndex]) {
+      sub.result.essayDetails[questionIndex].score = Number(score) || 0;
+      if (feedback !== undefined) {
+        sub.result.essayDetails[questionIndex].teacherFeedback = feedback;
+      }
+
+      // Recompute essay score & total score
+      const totalEssayScore = sub.result.essayDetails.reduce((sum, item) => sum + (item.score || 0), 0);
+      sub.result.essayScore = Number(totalEssayScore.toFixed(2));
+      sub.result.totalScore = Number((sub.result.mcScore + sub.result.tfScore + sub.result.essayScore).toFixed(2));
+
+      saveSyncedSubmissions(allSubs);
+      broadcastEvent('submission:updated', sub);
+      return res.json(sub);
+    }
+
+    return res.status(400).json({ error: 'Chỉ mục câu hỏi tự luận không tồn tại.' });
+  });
+
+  // 10. Toggle exam status (active/closed - Tắt nộp bài / Mở nhận bài)
+  app.patch('/api/exams/:id/status', (req, res) => {
+    const cleanId = (req.params.id || '').trim().toUpperCase();
+    const allExams = getSyncedExams();
+    const exam = allExams.find(e => (e.id || '').trim().toUpperCase() === cleanId);
+    if (!exam) {
+      return res.status(404).json({ error: 'Không tìm thấy đề thi.' });
+    }
+
+    // Ownership check: only creator (or admin) can change status
+    const callerUserId = (req.headers['x-user-id'] || req.query.userId || req.body?.callerUserId || '').toString().trim();
+    const callerRole = (req.headers['x-user-role'] || req.query.role || req.body?.callerRole || '').toString().trim();
+    const callerUsername = (req.headers['x-user-username'] || req.query.username || '').toString().trim();
+    if ((callerUserId || callerUsername) && !isExamOwnerMatch(exam, callerUserId, callerUsername, callerRole)) {
+      return res.status(403).json({ error: 'Chỉ giáo viên tạo ra bài kiểm tra này mới có quyền thao tác và xử lí.' });
+    }
+
+    const newStatus = req.body?.status === 'active' || req.body?.status === 'closed'
+      ? req.body.status
+      : (exam.status === 'active' ? 'closed' : 'active');
+    exam.status = newStatus;
+    persistExamsToDisk(allExams);
+    broadcastEvent('exam:status_changed', exam);
+    return res.json(exam);
+  });
+
+  // 10b. Toggle exam archive status (Lưu trữ làm hồ sơ minh chứng sư phạm)
+  app.patch('/api/exams/:id/archive', (req, res) => {
+    const cleanId = (req.params.id || '').trim().toUpperCase();
+    const allExams = getSyncedExams();
+    const exam = allExams.find(e => (e.id || '').trim().toUpperCase() === cleanId);
+    if (!exam) {
+      return res.status(404).json({ error: 'Không tìm thấy đề thi.' });
+    }
+
+    // Ownership check: only creator (or admin) can archive
+    const callerUserId = (req.headers['x-user-id'] || req.query.userId || req.body?.callerUserId || '').toString().trim();
+    const callerRole = (req.headers['x-user-role'] || req.query.role || req.body?.callerRole || '').toString().trim();
+    const callerUsername = (req.headers['x-user-username'] || req.query.username || '').toString().trim();
+    if ((callerUserId || callerUsername) && !isExamOwnerMatch(exam, callerUserId, callerUsername, callerRole)) {
+      return res.status(403).json({ error: 'Chỉ giáo viên tạo ra bài kiểm tra này mới có quyền thao tác và xử lí.' });
+    }
+
+    const willArchive = req.body?.isArchived !== undefined ? Boolean(req.body.isArchived) : !exam.isArchived;
+    exam.isArchived = willArchive;
+    exam.archivedAt = willArchive ? new Date().toISOString() : undefined;
+    if (req.body?.closeSubmissions === true) {
+      exam.status = 'closed';
+    }
+    persistExamsToDisk(allExams);
+    broadcastEvent('exam:status_changed', exam);
+    return res.json(exam);
+  });
+
+  // 11. Delete exam (Only owner or admin can delete)
+  app.delete('/api/exams/:id', (req, res) => {
+    const cleanId = (req.params.id || '').trim().toUpperCase();
+    const allExams = getSyncedExams();
+    const allSubs = getSyncedSubmissions();
+    const exam = allExams.find(e => (e.id || '').trim().toUpperCase() === cleanId);
+    if (!exam) {
+      deletedExamIds.add(cleanId);
+      return res.json({ success: true, deleted: false });
+    }
+
+    // Ownership check: only creator (or admin) can delete
+    const callerUserId = (req.headers['x-user-id'] || req.query.userId || req.body?.callerUserId || '').toString().trim();
+    const callerRole = (req.headers['x-user-role'] || req.query.role || req.body?.callerRole || '').toString().trim();
+    const callerUsername = (req.headers['x-user-username'] || req.query.username || '').toString().trim();
+    if ((callerUserId || callerUsername) && !isExamOwnerMatch(exam, callerUserId, callerUsername, callerRole)) {
+      return res.status(403).json({ error: 'Chỉ giáo viên tạo ra bài kiểm tra này mới có quyền thao tác và xử lí.' });
+    }
+
+    const initialExamsCount = allExams.length;
+    deletedExamIds.add(cleanId);
+    const remainingExams = allExams.filter(e => (e.id || '').trim().toUpperCase() !== cleanId);
+    const remainingSubs = allSubs.filter(s => (s.examId || '').trim().toUpperCase() !== cleanId);
+    persistExamsToDisk(remainingExams);
+    saveSyncedSubmissions(remainingSubs);
+    try {
+      broadcastEvent('exam:deleted', { id: cleanId });
+    } catch (_) {}
+    return res.json({ success: true, deleted: initialExamsCount > remainingExams.length });
+  });
+
+  // ==========================================
+  // AUTH & USER MANAGEMENT APIs
+  // ==========================================
+
+  // 12. User Login
+  app.post('/api/auth/login', (req, res) => {
+    const { username, password, isQuickDemo, clientSyncUser } = req.body || {};
+    if (!isQuickDemo && (!username || !password)) {
+      return res.status(400).json({ error: 'Vui lòng nhập tên đăng nhập và mật khẩu.' });
+    }
+    const cleanUser = String(username || 'admin').trim().toLowerCase();
+    const cleanPass = String(password || '').trim();
+    const allUsers = getSyncedUsers();
+
+    let userIndex = allUsers.findIndex(
+      u => u.username.toLowerCase() === cleanUser || (u.email && u.email.toLowerCase() === cleanUser)
+    );
+
+    // If user is not found on server, but client passed clientSyncUser (or if server restarted), restore user!
+    if (userIndex === -1 && clientSyncUser && clientSyncUser.username?.toLowerCase() === cleanUser) {
+      const restoredUser: User = {
+        id: clientSyncUser.id || `USR-TCH-${Date.now().toString().slice(-6)}`,
+        username: clientSyncUser.username,
+        password: clientSyncUser.password || cleanPass,
+        fullName: clientSyncUser.fullName || clientSyncUser.username,
+        email: clientSyncUser.email || '',
+        role: clientSyncUser.role || 'teacher',
+        subject: clientSyncUser.subject || 'Tin học THPT (GDPT 2018)',
+        phone: clientSyncUser.phone || '',
+        createdAt: clientSyncUser.createdAt || new Date().toISOString(),
+        isActive: true,
+        isRoot: false,
+        passwordLastChanged: clientSyncUser.passwordLastChanged
+      };
+      allUsers.push(restoredUser);
+      saveJsonFile(USERS_FILE, allUsers);
+      saveJsonFile(USERS_BACKUP_FILE, allUsers);
+      userIndex = allUsers.length - 1;
+    }
+
+    if (userIndex === -1) {
+      return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
+    }
+
+    const user = allUsers[userIndex];
+
+    // Check password
+    if (!isQuickDemo && user.password && user.password !== cleanPass) {
+      // If server had default password '123' and client has updated password matching cleanPass, auto-heal and sync!
+      if (clientSyncUser && clientSyncUser.password === cleanPass) {
+        user.password = cleanPass;
+        user.passwordLastChanged = clientSyncUser.passwordLastChanged || new Date().toISOString();
+        saveJsonFile(USERS_FILE, allUsers);
+        saveJsonFile(USERS_BACKUP_FILE, allUsers);
+      } else {
+        return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
+      }
+    }
+
+    if (!user.isActive) {
+      return res.status(403).json({ error: 'Tài khoản này hiện đang bị tạm khóa. Vui lòng liên hệ Quản trị viên để kích hoạt.' });
+    }
+
+    // Update last login
+    user.lastLogin = new Date().toISOString();
+    saveJsonFile(USERS_FILE, allUsers);
+    saveJsonFile(USERS_BACKUP_FILE, allUsers);
+
+    const safeUser = { ...user };
+    delete safeUser.password;
+    return res.json({ user: safeUser, token: `token_${user.id}_${Date.now()}` });
+  });
+
+  // 13. Get all users
+  app.get('/api/users', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    const allUsers = getSyncedUsers();
+    const callerRole = (req.headers['x-user-role'] || req.query.role || '').toString().trim();
+    const sanitized = allUsers.map(u => {
+      const copy = { ...u };
+      if (callerRole !== 'admin') {
+        delete copy.password;
+      }
+      return copy;
+    });
+    return res.json(sanitized);
+  });
+
+  // 14. Create teacher account (ADMIN ONLY)
+  app.post('/api/users', (req, res) => {
+    const callerRole = (req.headers['x-user-role'] || req.body?.callerRole || '').toString().trim();
+    if (callerRole !== 'admin') {
+      return res.status(403).json({ 
+        error: 'Chỉ Quản trị viên mới có quyền thêm tài khoản giáo viên mới.' 
+      });
+    }
+
+    const { username, password, fullName, email, subject, phone } = req.body || {};
+    if (!username || !password || !fullName) {
+      return res.status(400).json({ error: 'Họ tên, tên đăng nhập và mật khẩu là bắt buộc.' });
+    }
+
+    const cleanUsername = String(username).trim();
+    const allUsers = getSyncedUsers();
+
+    if (allUsers.some(u => u.username.toLowerCase() === cleanUsername.toLowerCase())) {
+      return res.status(400).json({ error: 'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.' });
+    }
+
+    const newUser: User = {
+      id: `USR-TCH-${Date.now().toString().slice(-6)}`,
+      username: cleanUsername,
+      password: String(password).trim(),
+      fullName: String(fullName).trim(),
+      email: email ? String(email).trim() : '',
+      role: 'teacher',
+      subject: subject ? String(subject).trim() : 'Tin học THPT (GDPT 2018)',
+      phone: phone ? String(phone).trim() : '',
+      createdAt: new Date().toISOString(),
+      isActive: true,
+      isRoot: false
+    };
+
+    allUsers.push(newUser);
+    saveJsonFile(USERS_FILE, allUsers);
+    saveJsonFile(USERS_BACKUP_FILE, allUsers);
+
+    // Return the created user with password intact for admin convenience
+    return res.status(201).json(newUser);
+  });
+
+  // 14a. Sync users from client cache (guarantees changed passwords & created teachers persist forever)
+  app.post('/api/users/sync', (req, res) => {
+    try {
+      const clientUsers = req.body;
+      if (!Array.isArray(clientUsers) || clientUsers.length === 0) {
+        return res.json({ success: true, count: 0 });
+      }
+      const allUsers = getSyncedUsers();
+      let added = 0;
+      let updated = 0;
+      for (const u of clientUsers) {
+        if (!u || !u.id) continue;
+        const cleanUname = (u.username || '').toLowerCase();
+        const existingIndex = allUsers.findIndex(
+          existing => existing.id === u.id || existing.username?.toLowerCase() === cleanUname
+        );
+        if (existingIndex !== -1) {
+          const existing = allUsers[existingIndex];
+          // If client provided a password and it differs:
+          // Update password if client has custom password or newer timestamp
+          if (u.password && u.password !== existing.password) {
+            existing.password = u.password;
+            if (u.passwordLastChanged) {
+              existing.passwordLastChanged = u.passwordLastChanged;
+            }
+            updated++;
+          }
+          if (u.fullName && u.fullName !== existing.fullName) {
+            existing.fullName = u.fullName;
+            updated++;
+          }
+          if (u.email && !existing.email) existing.email = u.email;
+          if (u.phone && !existing.phone) existing.phone = u.phone;
+          if (u.subject && !existing.subject) existing.subject = u.subject;
+        } else {
+          allUsers.push({
+            id: u.id,
+            username: u.username,
+            password: u.password || '123',
+            fullName: u.fullName || u.username,
+            email: u.email || '',
+            role: u.role || 'teacher',
+            subject: u.subject || 'Tin học THPT (GDPT 2018)',
+            phone: u.phone || '',
+            createdAt: u.createdAt || new Date().toISOString(),
+            isActive: u.isActive !== false,
+            isRoot: Boolean(u.isRoot),
+            passwordLastChanged: u.passwordLastChanged
+          });
+          added++;
+        }
+      }
+      if (added > 0 || updated > 0) {
+        saveJsonFile(USERS_FILE, allUsers);
+        saveJsonFile(USERS_BACKUP_FILE, allUsers);
+      }
+      return res.json({ success: true, added, updated, total: allUsers.length });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 14b. Change Password for Admin or User
+  app.post('/api/auth/change-password', (req, res) => {
+    try {
+      const { userId, oldPassword, newPassword, confirmPassword } = req.body || {};
+      const callerUserId = (req.headers['x-user-id'] || req.body?.callerUserId || '').toString().trim();
+      const callerRole = (req.headers['x-user-role'] || req.body?.callerRole || '').toString().trim();
+
+      if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length === 0) {
+        return res.status(400).json({ error: 'Vui lòng nhập mật khẩu mới.' });
+      }
+
+      const cleanNewPass = newPassword.trim();
+      if (cleanNewPass.length < 3) {
+        return res.status(400).json({ error: 'Mật khẩu mới phải có ít nhất 3 ký tự.' });
+      }
+
+      if (confirmPassword !== undefined && cleanNewPass !== String(confirmPassword).trim()) {
+        return res.status(400).json({ error: 'Mật khẩu mới và xác nhận mật khẩu không khớp nhau.' });
+      }
+
+      const allUsers = getSyncedUsers();
+      // Target user ID or find admin by default
+      const targetId = (userId || callerUserId || 'USR-ADMIN-01').toString().trim();
+      const userIndex = allUsers.findIndex(u => 
+        u.id === targetId || 
+        (targetId === 'admin' && (u.username.toLowerCase() === 'admin' || u.role === 'admin'))
+      );
+
+      if (userIndex === -1) {
+        return res.status(404).json({ error: 'Không tìm thấy tài khoản người dùng.' });
+      }
+
+      const user = allUsers[userIndex];
+
+      // If user is changing password, verify old password
+      if (oldPassword !== undefined && oldPassword !== '') {
+        const cleanOldPass = String(oldPassword).trim();
+        const currentPass = user.password || '123';
+        if (cleanOldPass !== currentPass) {
+          return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác. Vui lòng kiểm tra lại.' });
+        }
+      } else if (callerRole !== 'admin' && callerUserId !== user.id) {
+        return res.status(403).json({ error: 'Bạn không có quyền đổi mật khẩu cho tài khoản này.' });
+      }
+
+      if (user.password && user.password === cleanNewPass) {
+        return res.status(400).json({ error: 'Mật khẩu mới không được trùng với mật khẩu hiện tại.' });
+      }
+
+      user.password = cleanNewPass;
+      user.passwordLastChanged = new Date().toISOString();
+      allUsers[userIndex] = user;
+      saveJsonFile(USERS_FILE, allUsers);
+      saveJsonFile(USERS_BACKUP_FILE, allUsers);
+
+      const safeUser = { ...user };
+      delete safeUser.password;
+      return res.json({ 
+        success: true, 
+        message: `Đổi mật khẩu cho tài khoản "${user.fullName}" thành công!`,
+        user: safeUser,
+        newPassword: cleanNewPass
+      });
+    } catch (err: any) {
+      console.error('Change password error:', err);
+      return res.status(500).json({ error: 'Lỗi máy chủ khi đổi mật khẩu: ' + err.message });
+    }
+  });
+
+  // 15. Update user profile / status / password
+  app.put('/api/users/:id', (req, res) => {
+    const targetId = req.params.id;
+    const callerRole = req.headers['x-user-role'] || req.body?.callerRole;
+    const callerUserId = req.headers['x-user-id'] || req.body?.callerUserId;
+    const allUsers = getSyncedUsers();
+
+    const userIndex = allUsers.findIndex(u => u.id === targetId);
+    if (userIndex === -1) {
+      return res.status(404).json({ error: 'Không tìm thấy người dùng.' });
+    }
+
+    const user = allUsers[userIndex];
+
+    // Non-admin can only update their own profile and cannot change role or active status
+    if (callerRole !== 'admin' && callerUserId !== targetId) {
+      return res.status(403).json({ error: 'Bạn không có quyền chỉnh sửa tài khoản này.' });
+    }
+
+    const { fullName, email, subject, phone, isActive, password } = req.body;
+    if (fullName) user.fullName = String(fullName).trim();
+    if (email !== undefined) user.email = String(email).trim();
+    if (subject !== undefined) user.subject = String(subject).trim();
+    if (phone !== undefined) user.phone = String(phone).trim();
+    if (password) user.password = String(password).trim();
+
+    // Only Admin can change isActive status
+    if (callerRole === 'admin' && isActive !== undefined) {
+      if (user.isRoot && isActive === false) {
+        return res.status(400).json({ error: 'Không thể khóa tài khoản Quản trị viên gốc của hệ thống.' });
+      }
+      user.isActive = Boolean(isActive);
+    }
+
+    allUsers[userIndex] = user;
+    saveJsonFile(USERS_FILE, allUsers);
+
+    const safeUser = { ...user };
+    delete safeUser.password;
+    return res.json(safeUser);
+  });
+
+  // 16. Delete teacher account (ADMIN ONLY)
+  app.delete('/api/users/:id', (req, res) => {
+    const targetId = req.params.id;
+    const callerRole = req.headers['x-user-role'] || req.query.callerRole;
+    if (callerRole !== 'admin') {
+      return res.status(403).json({ 
+        error: 'Chỉ Quản trị viên mới có quyền xoá tài khoản giáo viên.' 
+      });
+    }
+
+    const allUsers = getSyncedUsers();
+    const targetUser = allUsers.find(u => u.id === targetId);
+    if (!targetUser) {
+      return res.status(404).json({ error: 'Không tìm thấy tài khoản để xoá.' });
+    }
+
+    if (targetUser.isRoot || targetUser.role === 'admin') {
+      return res.status(400).json({ error: 'Không thể xoá tài khoản Quản trị viên.' });
+    }
+
+    const updated = allUsers.filter(u => u.id !== targetId);
+    saveJsonFile(USERS_FILE, updated);
+    return res.json({ success: true, message: `Đã xoá tài khoản ${targetUser.fullName} thành công.` });
+  });
+
+  // 17. Reset default accounts
+  app.post('/api/auth/reset-default-users', (req, res) => {
+    const callerRole = req.headers['x-user-role'] || req.body?.callerRole;
+    if (callerRole !== 'admin') {
+      return res.status(403).json({ error: 'Chỉ Quản trị viên mới có quyền thiết lập lại tài khoản mẫu.' });
+    }
+    saveJsonFile(USERS_FILE, INITIAL_DEFAULT_USERS);
+    return res.json({ 
+      success: true, 
+      users: INITIAL_DEFAULT_USERS.map(u => {
+        const c = { ...u };
+        delete c.password;
+        return c;
+      })
+    });
+  });
+
+  // Vite middleware for development vs static build for production
+  const distPath = path.join(process.cwd(), 'dist');
+  const isProduction = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(distPath, 'index.html'));
+
+  if (!isProduction) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+    app.use(async (req, res, next) => {
+      if (req.method !== 'GET' || req.originalUrl.startsWith('/api')) {
+        return next();
+      }
+      try {
+        let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+        template = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+      } catch (e) {
+        next(e);
+      }
+    });
+  } else {
+    app.use(express.static(distPath));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.originalUrl.startsWith('/api')) {
+        return next();
+      }
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch(err => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

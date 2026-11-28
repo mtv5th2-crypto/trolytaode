@@ -1,0 +1,6 @@
+{
+  "name": "TRỢ LÝ TẠO ĐỀ KIỂM TRA_AI",
+  "description": "Hệ thống tạo đề kiểm tra Tin học THPT theo chương trình GDPT 2018 bằng AI, hỗ trợ chia sẻ link làm bài online cho học sinh trên điện thoại, tự động chấm điểm tức thì và quản lý kết quả tập trung về trang quản trị.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

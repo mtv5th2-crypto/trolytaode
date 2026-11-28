@@ -1,0 +1,70 @@
+[
+  {
+    "id": "ERHKUK",
+    "title": "BÀI KIỂM TRA ĐỊNH KỲ TIN HỌC 11 - CHỦ ĐỀ CƠ SỞ DỮ LIỆU",
+    "duration": 45,
+    "createdAt": "2026-11-01T07:50:57.389Z",
+    "test": {
+      "title": "BÀI KIỂM TRA ĐỊNH KỲ TIN HỌC 11 - CHỦ ĐỀ CƠ SỞ DỮ LIỆU",
+      "duration": 45,
+      "multipleChoiceQuestions": [
+        {
+          "question": "Hệ quản trị CSDL là gì?",
+          "options": {
+            "A": "Phần mềm cung cấp môi trường lưu trữ và truy xuất CSDL",
+            "B": "Phần cứng",
+            "C": "Thiết bị mạng",
+            "D": "Hệ điều hành"
+          },
+          "answer": "A"
+        }
+      ],
+      "trueFalseQuestions": [],
+      "essayQuestions": []
+    },
+    "status": "active",
+    "allowReview": true,
+    "shuffleQuestions": true,
+    "shuffleOptions": true,
+    "preventScreenExit": true,
+    "maxScreenExitsAllowed": 3,
+    "createdBy": "USR-TCH-457376",
+    "createdByName": "Cô Nguyễn Thị Hoa",
+    "createdByUsername": "gv_nguyenhoa",
+    "submissionsCount": 0
+  },
+  {
+    "id": "UBVTS9",
+    "title": "ĐỀ KIỂM TRA TIN HỌC 11 - BÀI HỌC CƠ SỞ DỮ LIỆU",
+    "duration": 45,
+    "createdAt": "2026-11-01T07:50:27.116Z",
+    "test": {
+      "title": "ĐỀ KIỂM TRA TIN HỌC 11 - BÀI HỌC CƠ SỞ DỮ LIỆU",
+      "duration": 45,
+      "multipleChoiceQuestions": [
+        {
+          "question": "CSDL là gì?",
+          "options": {
+            "A": "Tập hợp dữ liệu có cấu trúc",
+            "B": "Phần mềm",
+            "C": "Thiết bị",
+            "D": "Hệ điều hành"
+          },
+          "answer": "A"
+        }
+      ],
+      "trueFalseQuestions": [],
+      "essayQuestions": []
+    },
+    "status": "active",
+    "allowReview": true,
+    "shuffleQuestions": true,
+    "shuffleOptions": true,
+    "preventScreenExit": true,
+    "maxScreenExitsAllowed": 3,
+    "createdBy": "USR-TCH-427109",
+    "createdByName": "Cô Lê Thị Mai",
+    "createdByUsername": "gv_lethimai",
+    "submissionsCount": 0
+  }
+]

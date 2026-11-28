@@ -1,0 +1,72 @@
+[
+  {
+    "id": "USR-ADMIN-01",
+    "username": "admin",
+    "password": "123",
+    "fullName": "Thầy Mai Thanh Vũ",
+    "email": "MTV5TH2@gmail.com",
+    "role": "admin",
+    "subject": "Tin học THPT (GDPT 2018)",
+    "phone": "0912345678",
+    "createdAt": "2026-09-01T08:00:00.000Z",
+    "lastLogin": "2026-11-01T07:51:14.130Z",
+    "isActive": true,
+    "isRoot": true,
+    "passwordLastChanged": "2026-11-01T07:51:09.008Z"
+  },
+  {
+    "id": "USR-TCH-160897",
+    "username": "gv_nguyenvana",
+    "password": "123",
+    "fullName": "Thầy Nguyễn Văn A",
+    "email": "nguyenvana@gmail.com",
+    "role": "teacher",
+    "subject": "Tin học 11",
+    "phone": "0987654321",
+    "createdAt": "2026-10-31T12:19:20.897Z",
+    "isActive": true,
+    "isRoot": false
+  },
+  {
+    "id": "USR-TCH-111757",
+    "username": "gv_lethib",
+    "password": "123",
+    "fullName": "Cô Lê Thị B",
+    "email": "lethib@thpt.edu.vn",
+    "role": "teacher",
+    "subject": "Tin học 10 (GDPT 2018)",
+    "phone": "0909123456",
+    "createdAt": "2026-10-31T12:35:11.757Z",
+    "isActive": true,
+    "isRoot": false,
+    "lastLogin": "2026-10-31T12:35:29.974Z"
+  },
+  {
+    "id": "USR-TCH-427109",
+    "username": "gv_lethimai",
+    "password": "gv_password_456",
+    "fullName": "Cô Lê Thị Mai",
+    "email": "mai.le@school.edu.vn",
+    "role": "teacher",
+    "subject": "Tin học THPT",
+    "phone": "",
+    "createdAt": "2026-11-01T07:50:27.109Z",
+    "isActive": true,
+    "isRoot": false,
+    "lastLogin": "2026-11-01T07:50:27.112Z"
+  },
+  {
+    "id": "USR-TCH-457376",
+    "username": "gv_nguyenhoa",
+    "password": "password_hoa_123",
+    "fullName": "Cô Nguyễn Thị Hoa",
+    "email": "hoa.nguyen@thpt.edu.vn",
+    "role": "teacher",
+    "subject": "Tin học 11 GDPT 2018",
+    "phone": "",
+    "createdAt": "2026-11-01T07:50:57.376Z",
+    "isActive": true,
+    "isRoot": false,
+    "lastLogin": "2026-11-01T07:50:57.383Z"
+  }
+]

@@ -1,0 +1,221 @@
+export interface MultipleChoiceQuestion {
+  question: string;
+  options: {
+    A: string;
+    B: string;
+    C: string;
+    D: string;
+  };
+  answer: string;
+  correctAnswerText?: string;
+  originalIndex?: number;
+  explanation?: string;
+  textbookPage?: string;
+  imageUrl?: string; // Hình ảnh của đề bài/câu hỏi/tình huống
+  imagePosition?: 'question' | 'options' | 'none'; // Phân định chính xác: ảnh thuộc đề bài hay các phương án
+  optionImages?: { A?: string; B?: string; C?: string; D?: string }; // Hình ảnh tương ứng của 4 phương án A, B, C, D
+  imageCaption?: string; // Chú thích hình ảnh (ví dụ: Hình 1. Sơ đồ cấu trúc mạng LAN)
+  // Hỗ trợ chuẩn đề Tiếng Anh & Chùm câu hỏi gắn liền đoạn văn (GDPT 2018)
+  passageText?: string; // Nội dung bài đọc / bài điền từ
+  passageTitle?: string; // Tiêu đề bài đọc / tờ rơi / thông báo (ví dụ: "LET'S WARM THEIR HEARTS!")
+  passageInstruction?: string; // Câu lệnh chỉ dẫn nhóm (ví dụ: "Read the following passage and mark...")
+  groupId?: string; // ID nhóm câu hỏi dùng chung một đoạn văn
+  groupType?: 'arrangement' | 'cloze' | 'reading' | 'standalone'; // Dạng bài
+  keepQuestionOrder?: boolean; // Giữ nguyên thứ tự câu hỏi trong nhóm (bài điền từ), chỉ xáo trộn 4 phương án
+  subItems?: string[]; // Danh sách các ý a, b, c, d, e... cho bài sắp xếp thứ tự
+}
+
+export interface TrueFalseStatement {
+  statement: string;
+  answer: boolean; // true for Đúng, false for Sai
+  explanation?: string;
+  textbookPage?: string;
+}
+
+export interface TrueFalseQuestion {
+  scenario: string;
+  statements: TrueFalseStatement[];
+  explanation?: string;
+  textbookPage?: string;
+  imageUrl?: string; // Hình ảnh sơ đồ, biểu đồ minh họa tình huống
+  imageCaption?: string;
+}
+
+export interface EssayQuestion {
+  question: string;
+  suggestedAnswer: string;
+  imageUrl?: string; // Hình ảnh minh họa đề bài tự luận
+  imageCaption?: string;
+}
+
+export interface Test {
+  title: string;
+  duration: number;
+  multipleChoiceQuestions: MultipleChoiceQuestion[];
+  trueFalseQuestions: TrueFalseQuestion[];
+  essayQuestions: EssayQuestion[];
+  subject?: string; // Môn thi (ví dụ: 'Tin học')
+}
+
+export interface QuestionDifficulty {
+  knowledge: number; // Mức độ Biết
+  comprehension: number; // Mức độ Hiểu
+  application: number; // Mức độ Vận dụng
+}
+
+export interface ContentBlock {
+  id: string;
+  grade: string;
+  topic: string;
+  chapter: string;
+  numMultipleChoice: QuestionDifficulty;
+  numTrueFalse: number;
+  numEssay: QuestionDifficulty;
+}
+
+export interface TestGenerationOptions {
+  title?: string;
+  contentBlocks: ContentBlock[];
+  duration: number;
+}
+
+export interface StudentAnswers {
+  mc: Record<number, string>; // question index -> 'A' | 'B' | 'C' | 'D'
+  tf: Record<number, Record<number, boolean>>; // question index -> statement index -> boolean
+  essay: Record<number, string>; // question index -> answer text
+}
+
+export interface GradedMCDetail {
+  questionIndex: number;
+  questionText: string;
+  options: { A: string; B: string; C: string; D: string };
+  studentChoice?: string;
+  correctChoice: string;
+  isCorrect: boolean;
+  score: number;
+  explanation?: string;
+  textbookPage?: string;
+  imageUrl?: string;
+  imagePosition?: 'question' | 'options' | 'none';
+  optionImages?: { A?: string; B?: string; C?: string; D?: string };
+}
+
+export interface GradedTFStatementDetail {
+  statementIndex: number;
+  statementText: string;
+  studentChoice?: boolean;
+  correctChoice: boolean;
+  isCorrect: boolean;
+  explanation?: string;
+  textbookPage?: string;
+}
+
+export interface GradedTFDetail {
+  questionIndex: number;
+  scenario: string;
+  statements: GradedTFStatementDetail[];
+  correctStatementsCount: number;
+  totalStatements: number;
+  score: number;
+  explanation?: string;
+  textbookPage?: string;
+}
+
+export interface GradedEssayDetail {
+  questionIndex: number;
+  questionText: string;
+  studentAnswer: string;
+  suggestedAnswer: string;
+  score: number;
+  teacherFeedback?: string;
+}
+
+export interface GradedResult {
+  totalScore: number;
+  maxScore: number;
+  mcScore: number;
+  mcMaxScore: number;
+  mcCorrectCount: number;
+  mcTotalCount: number;
+  tfScore: number;
+  tfMaxScore: number;
+  tfCorrectCount: number;
+  tfTotalCount: number;
+  essayScore: number;
+  essayMaxScore: number;
+  essayCount: number;
+  mcDetails: GradedMCDetail[];
+  tfDetails: GradedTFDetail[];
+  essayDetails: GradedEssayDetail[];
+}
+
+export interface ViolationLog {
+  timestamp: string;
+  type: string;
+  message: string;
+}
+
+export interface ExamSubmission {
+  id: string;
+  examId: string;
+  examTitle: string;
+  variantCode?: string; // Mã đề hoán vị ngẫu nhiên của học sinh (ví dụ: '102', '204', '305')
+  studentName: string;
+  studentClass: string;
+  studentIdCode?: string;
+  attempt?: number; // Lần làm bài: 1, 2, 3...
+  startedAt: string;
+  submittedAt: string;
+  timeSpentSeconds: number;
+  answers: StudentAnswers;
+  result: GradedResult;
+  screenExitCount?: number; // Số lần học sinh thoát khỏi màn hình hoặc chuyển tab
+  violationLogs?: ViolationLog[]; // Lịch sử các lần vi phạm thoát màn hình
+  isTimeoutSubmission?: boolean; // Tự động nộp bài khi hết giờ làm bài
+}
+
+export interface PublishedExam {
+  id: string;
+  title: string;
+  duration: number;
+  createdAt: string;
+  updatedAt?: string;
+  test: Test | any;
+  status: 'active' | 'closed';
+  allowReview: boolean;
+  submissionsCount?: number;
+  variantCode?: string;
+  shuffleQuestions?: boolean; // Tự động xáo trộn câu hỏi cho học sinh
+  shuffleOptions?: boolean;   // Tự động xáo trộn 4 phương án A, B, C, D cho từng câu hỏi
+  preventScreenExit?: boolean; // Khóa màn hình, chống chuyển tab/thoát màn hình
+  maxScreenExitsAllowed?: number; // Số lần thoát tối đa trước khi tự động nộp bài (mặc định: 3)
+  isArchived?: boolean; // Đã lưu trữ vĩnh viễn làm hồ sơ minh chứng sư phạm
+  archivedAt?: string;  // Thời điểm lưu trữ minh chứng
+  createdBy?: string;          // User ID của người tạo đề (ví dụ: 'USR-ADMIN-01')
+  createdByName?: string;      // Họ tên người tạo đề (ví dụ: 'Thầy Mai Thanh Vũ')
+  createdByUsername?: string;  // Tên đăng nhập người tạo đề (ví dụ: 'admin')
+  createdBySubject?: string;   // Tên môn học theo tài khoản giáo viên tạo đề (ví dụ: 'TIN HỌC', 'TIẾNG ANH', 'CNCN'...)
+}
+
+export type UserRole = 'admin' | 'teacher';
+
+export interface User {
+  id: string;
+  username: string;
+  password?: string;
+  fullName: string;
+  email?: string;
+  role: UserRole;
+  subject?: string;
+  phone?: string;
+  createdAt: string;
+  lastLogin?: string;
+  isActive: boolean;
+  isRoot?: boolean;
+  passwordLastChanged?: string;
+}
+
+export interface AuthResponse {
+  user: User;
+  token?: string;
+}
