@@ -86,83 +86,11 @@ function createMultiLineParagraphs(
 export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<Blob> {
   const children: (Paragraph | Table)[] = [];
 
-  // 1. Header Table (Phụ lục IV - Công văn 5512/BGDĐT-GDTrH)
-  children.push(
-    new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      borders: NO_BORDERS,
-      rows: [
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 48, type: WidthType.PERCENTAGE },
-              borders: NO_BORDERS,
-              children: [
-                new Paragraph({
-                  alignment: AlignmentType.CENTER,
-                  children: [
-                    new TextRun({
-                      text: (plan.schoolName || 'TRƯỜNG THPT ...').toUpperCase(),
-                      bold: true,
-                      font: 'Times New Roman',
-                      size: 24,
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  alignment: AlignmentType.CENTER,
-                  spacing: { after: 120 },
-                  children: [
-                    new TextRun({
-                      text: (plan.departmentName || 'TỔ: TIN HỌC').toUpperCase(),
-                      bold: true,
-                      font: 'Times New Roman',
-                      size: 24,
-                    }),
-                  ],
-                }),
-              ],
-            }),
-            new TableCell({
-              width: { size: 52, type: WidthType.PERCENTAGE },
-              borders: NO_BORDERS,
-              children: [
-                new Paragraph({
-                  alignment: AlignmentType.CENTER,
-                  children: [
-                    new TextRun({
-                      text: 'HỌ VÀ TÊN GIÁO VIÊN:',
-                      bold: true,
-                      font: 'Times New Roman',
-                      size: 24,
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  alignment: AlignmentType.CENTER,
-                  spacing: { after: 120 },
-                  children: [
-                    new TextRun({
-                      text: plan.teacherName || '........................................',
-                      bold: true,
-                      font: 'Times New Roman',
-                      size: 24,
-                    }),
-                  ],
-                }),
-              ],
-            }),
-          ],
-        }),
-      ],
-    })
-  );
-
-  // 2. Title Section (Chuẩn mẫu KHBD Phụ lục 7 & Công văn 5512)
+  // 1. Title Section (Chuẩn mẫu KHBD Phụ lục 7 & Công văn 5512)
   children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 160, after: 80 },
+      spacing: { before: 80, after: 80 },
       children: [
         new TextRun({
           text: (plan.lessonTitle || '').toUpperCase(),
@@ -195,25 +123,13 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 100 },
+      spacing: { after: 160 },
       children: [
         new TextRun({
           text: `Môn học: ${plan.subject || 'Tin học'} | Lớp: ${(plan.grade || 'Lớp 10').replace('Lớp ', '')} (SGK ${plan.textbookName || 'Kết nối tri thức với cuộc sống'}) | Thời lượng thực hiện: ${plan.ppctInfo || `0${plan.periods || 2} tiết (theo PPCT – Phụ lục 6)`}`,
           bold: true,
           font: 'Times New Roman',
           size: 25,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 200 },
-      children: [
-        new TextRun({
-          text: '(Biên soạn theo Công văn 5512/BGDĐT-GDTrH; tích hợp Năng lực số CV 3456, An toàn mạng toàn diện Phụ lục 6-7 và AI CV 2422)',
-          italics: true,
-          font: 'Times New Roman',
-          size: 22,
         }),
       ],
     })
@@ -811,7 +727,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
                     alignment: AlignmentType.CENTER,
                     children: [
                       new TextRun({
-                        text: 'HOẠT ĐỘNG CỦA GIÁO VIÊN VÀ HỌC SINH (4 bước CV 5512)',
+                        text: 'HOẠT ĐỘNG CỦA GIÁO VIÊN VÀ HỌC SINH',
                         bold: true,
                         font: 'Times New Roman',
                         size: 24,
