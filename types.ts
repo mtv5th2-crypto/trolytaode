@@ -221,10 +221,18 @@ export interface AuthResponse {
 }
 
 export interface DigitalCompetency3456Item {
-  code: string; // Ví dụ: "NLS 1.1", "NLS 3.2", "NLS 5.1", "NLS 6.1"
+  code: string; // Ví dụ: "4.1.NC1a", "4.1.NC1b", "4.1.NC1c", "4.1.NC1d", "4.2.NC1a", "2.6.NC1b"
   domain: string; // Miền năng lực số theo CV 3456
   indicator: string; // Chỉ báo biểu hiện cụ thể của học sinh
-  applicationInLesson: string; // Địa chỉ và cách thức tổ chức tích hợp trong bài dạy
+  applicationInLesson: string; // Địa chỉ và cách thức tổ chức tích hợp trong bài dạy (VD: Hoạt động 1, 2.1, 2.2, 3, 4)
+}
+
+export interface CyberSecurityAtmItem {
+  atmGroup: string; // Ví dụ: "Nhóm ATM4 – mức [B]" hoặc "Nhóm ATM2, ATM6 – mức [B]"
+  level: string; // "[B] Bắt buộc" hoặc "[KK] Khuyến khích"
+  requirement: string; // [Yêu cầu An toàn mạng toàn diện] theo Phụ lục 6 & 7
+  processAndSkills: string; // Quy trình vận dụng (VD: Nhận biết – Suy xét – Hành động / Quy trình SIFT / Bảo mật 3-2-1...)
+  expectedProduct: string; // Sản phẩm minh chứng học tập (VD: Phiếu học tập số 1 "Phân tích Nhận biết – Suy xét – Hành động", Bảng kiểm tự rà soát, Sơ đồ ứng phó...)
 }
 
 export interface AiCompetency2422Item {
@@ -236,26 +244,38 @@ export interface AiCompetency2422Item {
 
 export interface LessonActivity5512 {
   id: string;
-  title: string; // Ví dụ: "Hoạt động 1: Xác định vấn đề / Khởi động"
+  title: string; // Ví dụ: "1. Hoạt động 1: Mở đầu – Xác định vấn đề"
   durationMinutes: number;
   objective: string; // a) Mục tiêu
-  content: string; // b) Nội dung (bám sát nội dung file SGK đính kèm)
-  product: string; // c) Sản phẩm
+  integrationCode?: string; // Mã chỉ báo tích hợp: Ví dụ "NLS 4.1.NC1b (Nhận biết), 4.1.NC1d (Suy xét), 4.1.NC1c (Hành động); Yêu cầu An toàn mạng toàn diện – Nhóm ATM4 [B]"
+  psychologicalSafetyNote?: string; // Lưu ý an toàn tâm lí (theo mẫu KHBD Phụ lục 7)
+  content: string; // b) Nội dung (bám sát nội dung file SGK đính kèm & tình huống ATM)
+  product: string; // c) Sản phẩm (Phiếu học tập số 1, Bảng kiểm tự rà soát, Sơ đồ ứng phó...)
   implementation: {
     step1TransferTask: string; // Bước 1: Chuyển giao nhiệm vụ
     step2PerformTask: string; // Bước 2: Thực hiện nhiệm vụ
     step3ReportDiscuss: string; // Bước 3: Báo cáo, thảo luận
-    step4ConcludeJudge: string; // Bước 4: Kết luận, nhận định (Chốt kiến thức chuẩn SGK)
+    step4ConcludeJudge: string; // Bước 4: Kết luận, nhận định (lấy minh chứng)
   };
   digitalCompetencyIntegration3456: string; // Tích hợp Năng lực số CV 3456 tại hoạt động này
+  cyberSecurityIntegrationAtm?: string; // Tích hợp An toàn mạng toàn diện (ATM - Phụ lục 6 & 7) tại hoạt động này
   aiIntegration2422: string; // Tích hợp AI CV 2422 tại hoạt động này
 }
 
 export interface LessonAssessmentRubricItem {
-  criteria: string;
-  levelGood: string;
-  levelPass: string;
-  levelNeedEffort: string;
+  criteria: string; // Tiêu chí (chỉ báo), ví dụ: "1. NHẬN BIẾT – Nhận diện dấu hiệu (4.1.NC1b; ATM4)"
+  levelGood: string; // Tốt
+  levelFair?: string; // Khá (Chuẩn Thông tư 22/2021/TT-BGDĐT theo mẫu Phụ lục 7)
+  levelPass: string; // Đạt
+  levelNeedEffort: string; // Chưa đạt
+}
+
+export interface LessonWorksheetSampleAnswerItem {
+  sampleAndConclusion: string; // Ví dụ: "Mẫu 1: ❌ Lừa đảo" hoặc "Tình huống 1: ❌ Rủi ro mất an toàn"
+  recognizeSigns: string; // NHẬN BIẾT – Dấu hiệu bất thường
+  considerTacticsAndVerify: string; // SUY XÉT – Thủ đoạn, nguy cơ, cách kiểm chứng
+  safeActionSequence: string; // HÀNH ĐỘNG – Hành động an toàn (theo thứ tự)
+  adviceForRelatives: string; // Lời khuyên gửi người thân (biểu hiện Bậc 5)
 }
 
 export interface LessonPlan5512 {
@@ -267,6 +287,8 @@ export interface LessonPlan5512 {
   grade: string; // 'Lớp 10' | 'Lớp 11' | 'Lớp 12'
   topic: string;
   lessonTitle: string;
+  integrationSubtitle?: string; // Ví dụ: "(Tích hợp Năng lực số – Mã 4.1.NC1a... & An toàn mạng toàn diện – Nhóm ATM4 [B])"
+  ppctInfo?: string; // Ví dụ: "02 tiết (tiết 9, 10 theo PPCT – Phụ lục 6)"
   periods: number;
   textbookName: string;
   sourceFileName?: string;
@@ -276,8 +298,10 @@ export interface LessonPlan5512 {
     generalCompetencies: { name: string; description: string }[];
     informaticsCompetencies: { code: string; name: string; description: string }[];
     digitalCompetencies3456: DigitalCompetency3456Item[];
+    cyberSecurityCompetenciesAtm?: CyberSecurityAtmItem[]; // c) [Yêu cầu An toàn mạng toàn diện] (Nhóm ATM... - mức [B]/[KK])
     aiCompetencies2422: AiCompetency2422Item[];
     qualities: { name: string; description: string }[];
+    integratedObjective?: string; // 4. Mục tiêu tích hợp (YCCĐ Tin học + NLS + ATM theo mẫu Phụ lục 7)
   };
   equipmentAndMaterials: {
     teacherPreparation: string[];
@@ -285,6 +309,8 @@ export interface LessonPlan5512 {
   };
   activities: LessonActivity5512[];
   assessmentRubric: LessonAssessmentRubricItem[];
+  rubricConclusionRule?: string; // Quy ước kết luận đánh giá thường xuyên theo TT 22/2021/TT-BGDĐT
+  worksheetSampleAnswers?: LessonWorksheetSampleAnswerItem[]; // V. GHI CHÚ CHO GIÁO VIÊN: GỢI Ý ĐÁP ÁN PHIẾU HỌC TẬP SỐ 1
   teacherNotes?: string;
 }
 
@@ -298,10 +324,12 @@ export interface LessonPlanGenerationOptions {
   periods: number;
   textbookName?: string;
   selectedDigitalDomains3456?: string[];
+  selectedCyberSecurityAtmGroups?: string[];
   selectedAiModes2422?: string[];
   additionalInstructions?: string;
   fileBase64?: string;
   fileName?: string;
   mimeType?: string;
 }
+
 

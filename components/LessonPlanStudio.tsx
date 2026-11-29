@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Cpu,
   ShieldCheck,
+  ShieldAlert,
   Layers,
   Clock,
   Trash2,
@@ -17,11 +18,16 @@ import {
   FileCheck,
   GraduationCap,
   ArrowRight,
+  Lock,
 } from 'lucide-react';
 import { CURRICULUM_DATA } from '../constants';
 import { LessonPlan5512, LessonPlanGenerationOptions, User } from '../types';
 import { generateLessonPlan5512 } from '../services/geminiService';
 import { generateLessonPlan5512Docx } from '../utils/lessonPlanDocxGenerator';
+import {
+  findAppendix6CyberSecurityForLesson,
+  ATM_GROUP_DESCRIPTIONS,
+} from '../utils/cyberSecurityAppendix6';
 
 interface Props {
   currentUser?: User | null;
@@ -30,233 +36,477 @@ interface Props {
 
 const DIGITAL_DOMAINS_3456 = [
   'Miền 1: Khai thác dữ liệu và thông tin (NLS 1.1 - 1.3)',
-  'Miền 2: Giao tiếp và hợp tác trong môi trường số (NLS 2.1 - 2.4)',
+  'Miền 2: Giao tiếp và hợp tác trong môi trường số (NLS 2.1 - 2.6)',
   'Miền 3: Sáng tạo nội dung số & Lập trình (NLS 3.1 - 3.4)',
-  'Miền 4: An toàn và bảo mật thông tin số (NLS 4.1 - 4.3)',
+  'Miền 4: An toàn và bảo mật thông tin số (NLS 4.1 - 4.4)',
   'Miền 5: Giải quyết vấn đề với công nghệ số (NLS 5.1 - 5.3)',
-  'Miền 6: Ứng dụng Trí tuệ nhân tạo - AI (NLS 6.1 - 6.2)',
+  'Miền 6: Ứng dụng Trí tuệ nhân tạo - AI (NLS 6.1 - 6.3)',
+];
+
+const CYBER_SECURITY_ATM_GROUPS = [
+  'ATM1: Kiểm chứng độ tin cậy học liệu, quy trình SIFT & nhận diện tin sai lệch (Phụ lục 6)',
+  'ATM2: Ứng xử văn minh, phòng vệ quấy rối/dụ dỗ/bắt nạt mạng & người quan sát tích cực (Phụ lục 6)',
+  'ATM3: Bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15), quyền riêng tư, phân quyền & dấu vết số (Phụ lục 6)',
+  'ATM4: Phòng chống lừa đảo trực tuyến (Nhận biết – Suy xét – Hành động), mã độc, kết nối/IoT & sao lưu 3-2-1 (Phụ lục 6-7)',
+  'ATM5: Cân bằng đời sống số, quản lí thời gian màn hình & giảm thiểu rác thải điện tử (Phụ lục 6)',
+  'ATM6: Tôn trọng bản quyền, giấy phép phần mềm/Creative Commons & truyền thông an toàn mạng (Phụ lục 6)',
+  'ATM7: An toàn, đạo đức, kiểm thử & trách nhiệm khi sử dụng Trí tuệ nhân tạo (AI) / Học máy (Phụ lục 6)',
+  'ATM8: Kết nối 4 kênh hỗ trợ sự cố số (Tổng đài 111, Công an 113, Báo cáo nền tảng, Tư vấn tâm lí) & dự án cộng đồng (Phụ lục 6)',
 ];
 
 const AI_MODES_2422 = [
   'Tư duy lấy con người làm trung tâm & Nhận thức nguyên lý, giới hạn của AI (CV 2422)',
   'Kỹ năng đặt câu lệnh (Prompt) & Khai thác công cụ AI hỗ trợ học tập, lập trình, gỡ lỗi, thiết kế số (CV 2422)',
-  'Đạo đức AI, Kiểm chứng thông tin AI với SGK & Bảo mật dữ liệu cá nhân (CV 2422)',
+  'Đạo đức AI, Kiểm chứng thông tin AI với SGK & Bảo mật dữ liệu cá nhân (CV 2422 & ATM7)',
 ];
 
 const SAVED_PLANS_STORAGE_KEY = 'saved_lesson_plans_5512_v1';
 
-const SAMPLE_LESSON_PLAN_5512: LessonPlan5512 = {
-  id: 'KHBD-5512-01',
+// Mẫu KHBD Minh họa Phụ lục 7 (Bài 9: An toàn trên không gian mạng - Tin học 10)
+const SAMPLE_APPENDIX_7_BAI_9_PLAN: LessonPlan5512 = {
+  id: 'KHBD-PL7-BAI9',
   schoolName: 'TRƯỜNG THPT CHUYÊN / THPT ...',
   departmentName: 'TỔ: TOÁN - TIN HỌC',
   teacherName: 'Thầy Mai Thanh Vũ',
   subject: 'Tin học',
-  grade: 'Lớp 12',
-  topic: 'Chủ đề 1: Máy tính và xã hội tri thức',
-  lessonTitle: 'Bài 1: Làm quen với Trí tuệ nhân tạo',
+  grade: 'Lớp 10',
+  topic: 'Chủ đề 2: Mạng máy tính và Internet',
+  lessonTitle: 'BÀI 9: AN TOÀN TRÊN KHÔNG GIAN MẠNG',
+  integrationSubtitle:
+    '(Tích hợp Năng lực số – Mã 4.1.NC1a, 4.1.NC1b, 4.1.NC1c, 4.1.NC1d, 4.2.NC1a, 2.6.NC1b & An toàn mạng toàn diện – Nhóm ATM4 [B])',
+  ppctInfo: '02 tiết (tiết 9, 10 theo PPCT – Phụ lục 6)',
   periods: 2,
   textbookName: 'Kết nối tri thức với cuộc sống',
-  sourceFileName: 'SGK_TinHoc_12_KetNoiTriThuc.pdf',
+  sourceFileName: 'MAU_KHBD_PhuLuc7_Bai9_Tin10.pdf',
   createdAt: new Date().toISOString(),
   objectives: {
     knowledge: [
-      'Giải thích được sơ lược về khái niệm Trí tuệ nhân tạo (AI) theo nội dung SGK Tin học 12 Kết nối tri thức với cuộc sống.',
-      'Nêu được các đặc trưng cơ bản của AI: khả năng học, khả năng suy luận, khả năng nhận thức, khả năng hiểu ngôn ngữ và khả năng giải quyết vấn đề.',
-      'Phân biệt được Trí tuệ nhân tạo hẹp (ANI) và Trí tuệ nhân tạo tổng quát (AGI); nêu được ví dụ minh họa ứng dụng AI trong đời sống.',
-    ],
-    generalCompetencies: [
-      {
-        name: 'Tự chủ và tự học',
-        description: 'Chủ động đọc hiểu nội dung mục 1, mục 2 trong file SGK Tin học 12 đính kèm và hoàn thành phiếu học tập khám phá đặc trưng của AI.',
-      },
-      {
-        name: 'Giao tiếp và hợp tác',
-        description: 'Thảo luận nhóm đôi/nhóm 4 để phân tích các tình huống thực tế của hệ thống AI (nhận dạng khuôn mặt, trợ lý ảo, dịch máy).',
-      },
-      {
-        name: 'Giải quyết vấn đề và sáng tạo',
-        description: 'Đề xuất cách ứng dụng công cụ AI hỗ trợ việc học tập môn Tin học hiệu quả và có kiểm chứng.',
-      },
+      'Những nguy cơ và tác hại khi tham gia các hoạt động trên Internet một cách thiếu hiểu biết và bất cẩn và một số cách đề phòng những tác hại đó.',
+      'Cách phòng vệ khi bị bắt nạt trên mạng; Cách bảo vệ dữ liệu cá nhân.',
+      'Các phần mềm xấu (mã độc); Một số công cụ để phòng chống phần mềm xấu.',
     ],
     informaticsCompetencies: [
       {
         code: 'NLa',
-        name: 'Sử dụng và quản lí các phương tiện công nghệ thông tin và truyền thông',
-        description: 'Nhận diện và tương tác đúng cách với các hệ thống, phần mềm tích hợp Trí tuệ nhân tạo thông dụng.',
+        name: 'Nhận diện nguy cơ trên Internet',
+        description:
+          'Nêu được những nguy cơ và tác hại khi tham gia các hoạt động trên Internet một cách thiếu hiểu biết và bất cẩn; trình bày được một số cách đề phòng những tác hại đó.',
       },
       {
         code: 'NLb',
-        name: 'Ứng xử phù hợp trong môi trường số',
-        description: 'Tuân thủ đạo đức số, tôn trọng bản quyền và quyền riêng tư khi sử dụng các hệ thống AI tạo sinh.',
+        name: 'Phòng vệ bắt nạt mạng và bảo vệ dữ liệu',
+        description:
+          'Nêu được một vài cách phòng vệ khi bị bắt nạt trên mạng; biết cách bảo vệ dữ liệu cá nhân.',
       },
       {
-        code: 'NLd',
-        name: 'Ứng dụng CNTT-TT trong học và tự học',
-        description: 'Sử dụng trợ lý AI như một công cụ tra cứu, giải thích khái niệm có đối chiếu với sách giáo khoa.',
+        code: 'NLc',
+        name: 'Phòng chống phần mềm độc hại',
+        description:
+          'Trình bày được sơ lược về các phần mềm xấu (mã độc); biết sử dụng một số công cụ để phòng chống phần mềm xấu.',
       },
     ],
     digitalCompetencies3456: [
       {
-        code: 'NLS 1.2',
-        domain: 'Miền 1: Khai thác dữ liệu và thông tin',
-        indicator: 'Đánh giá được độ tin cậy và tính chính xác của dữ liệu, thông tin do các công cụ số và hệ thống AI cung cấp.',
-        applicationInLesson: 'Tích hợp tại Hoạt động 2.1 và Hoạt động 3: Học sinh đối chiếu câu trả lời của AI với hộp Kiến thức trong SGK Tin học 12 (trang 5-9).',
+        code: '4.1.NC1a',
+        domain: 'Miền 4: An toàn và bảo mật thiết bị, nội dung số',
+        indicator: 'Áp dụng được các cách khác nhau để bảo vệ thiết bị và nội dung số',
+        applicationInLesson: 'Hoạt động 2.4, Hoạt động 3',
       },
       {
-        code: 'NLS 4.2',
-        domain: 'Miền 4: An toàn số',
-        indicator: 'Bảo vệ dữ liệu cá nhân và quyền riêng tư khi tương tác với các nền tảng trực tuyến và ứng dụng AI.',
-        applicationInLesson: 'Tích hợp tại Hoạt động 2.2: Học sinh nhận biết các dữ liệu sinh trắc học (vân tay, khuôn mặt, giọng nói) cần được bảo mật khi dùng AI.',
+        code: '4.1.NC1b',
+        domain: 'Miền 4: Nhận thức rủi ro và đe dọa số',
+        indicator: 'Nhận thức được sự đa dạng của các rủi ro và đe dọa trong môi trường số',
+        applicationInLesson: 'Hoạt động 1, Hoạt động 2.1, Hoạt động 2.2, Hoạt động 2.4',
       },
       {
-        code: 'NLS 6.1',
-        domain: 'Miền 6: Ứng dụng Trí tuệ nhân tạo (AI)',
-        indicator: 'Hiểu nguyên lý hoạt động cơ bản, phân loại AI hẹp/AI rộng và sử dụng công cụ AI để giải quyết nhiệm vụ học tập.',
-        applicationInLesson: 'Tích hợp xuyên suốt Hoạt động 1, Hoạt động 2 và Hoạt động 4 khi học sinh thực hành tương tác và phân tích đặc trưng của AI.',
+        code: '4.1.NC1c',
+        domain: 'Miền 4: Biện pháp an toàn và bảo mật',
+        indicator: 'Áp dụng được các biện pháp an toàn và bảo mật',
+        applicationInLesson: 'Hoạt động 2.2, Hoạt động 3, Hoạt động 4',
+      },
+      {
+        code: '4.1.NC1d',
+        domain: 'Miền 4: Kiểm chứng độ tin cậy và quyền riêng tư',
+        indicator: 'Sử dụng được các cách thức khác nhau để quan tâm đến mức độ tin cậy và quyền riêng tư',
+        applicationInLesson: 'Hoạt động 2.2',
+      },
+      {
+        code: '4.2.NC1a',
+        domain: 'Miền 4: Bảo vệ dữ liệu cá nhân và quyền riêng tư',
+        indicator: 'Áp dụng được các cách thức khác nhau để bảo vệ dữ liệu cá nhân và quyền riêng tư trong môi trường số',
+        applicationInLesson: 'Hoạt động 2.3, Hoạt động 3',
+      },
+      {
+        code: '2.6.NC1b',
+        domain: 'Miền 2: Quản lí và bảo vệ danh tính số',
+        indicator: 'Áp dụng được các cách khác nhau để bảo vệ danh tính trực tuyến của bản thân',
+        applicationInLesson: 'Hoạt động 2.3, Hoạt động 3, Hoạt động 4',
+      },
+    ],
+    cyberSecurityCompetenciesAtm: [
+      {
+        atmGroup: 'Nhóm ATM4',
+        level: '[B]',
+        requirement:
+          'Nhận diện được ít nhất ba thủ đoạn lừa đảo trực tuyến phổ biến với học sinh THPT (tuyển cộng tác viên kèm yêu cầu giấy tờ, tài khoản ngân hàng; giả danh tổ chức kèm mã QR/OTP; tài khoản người quen bị chiếm) qua dấu hiệu bất thường; vận dụng quy trình Nhận biết – Suy xét – Hành động để xử lí và hướng dẫn được người khác cách ứng phó.',
+        processAndSkills:
+          'Vận dụng quy trình 3 bước Nhận biết (chỉ ra dấu hiệu bất thường) – Suy xét (phân tích thủ đoạn tâm lí, nguy cơ và kiểm chứng qua kênh độc lập) – Hành động (không bấm link lạ, không cung cấp mật khẩu/OTP, lưu bằng chứng, báo cáo và hướng dẫn người thân – biểu hiện Bậc 5).',
+        expectedProduct:
+          'Bộ ngữ liệu "Hồ sơ tin nhắn" (6 mẫu tin nhắn giả định); Phiếu học tập số 1 "Phân tích Nhận biết – Suy xét – Hành động" (khổ A3); Bảng kiểm tự rà soát an toàn tài khoản (5 câu) & kế hoạch 3 việc; Phiếu "Sơ đồ ứng phó khi nghi thiết bị, tài khoản bị xâm nhập" và ghi chép hướng dẫn người thân.',
+      },
+    ],
+    generalCompetencies: [
+      {
+        name: 'Tự chủ và tự học',
+        description: 'Chủ động phân tích tình huống, tự rà soát mức độ an toàn tài khoản của bản thân.',
+      },
+      {
+        name: 'Giao tiếp và hợp tác',
+        description:
+          'Thảo luận nhóm, phản biện kết quả phân tích của nhóm bạn để hoàn thành Phiếu học tập số 1 “Phân tích Nhận biết – Suy xét – Hành động”.',
+      },
+      {
+        name: 'Giải quyết vấn đề và sáng tạo',
+        description:
+          'Đề xuất được chuỗi hành động ứng phó an toàn, có thứ tự, phù hợp với từng tình huống.',
       },
     ],
     aiCompetencies2422: [
       {
-        competencyArea: 'Tư duy lấy con người làm trung tâm & Nhận thức về AI (CV 2422)',
-        learningObjective: 'Học sinh phân biệt rõ phần mềm lập trình theo quy tắc cố định với hệ thống AI có khả năng học từ dữ liệu; hiểu con người luôn giữ vai trò quyết định.',
-        aiToolAndMethod: 'GV trình chiếu tình huống so sánh máy tính bỏ túi với hệ thống nhận dạng chữ viết tay và trợ lý ảo để HS phân tích.',
-        ethicalAndSafetyNote: 'Khẳng định AI chỉ là công cụ hỗ trợ con người, không thay thế tư duy độc lập của học sinh.',
-      },
-      {
-        competencyArea: 'Kỹ năng đặt câu lệnh (Prompt) & Khai thác AI trong học tập (CV 2422)',
-        learningObjective: 'Học sinh biết cấu trúc một câu lệnh (Prompt) rõ ngữ cảnh để yêu cầu trợ lý AI lấy ví dụ minh họa về 5 đặc trưng của AI.',
-        aiToolAndMethod: 'Tại Hoạt động 4 (Vận dụng), HS thực hành viết câu lệnh prompt theo công thức: Vai trò + Nhiệm vụ + Ràng buộc kiến thức SGK Tin học 12.',
-        ethicalAndSafetyNote: 'Bắt buộc kiểm chứng (Fact-check) kết quả AI sinh ra với định nghĩa chuẩn trong SGK Tin học 12.',
-      },
-      {
-        competencyArea: 'Đạo đức AI & An toàn dữ liệu (CV 2422)',
-        learningObjective: 'Học sinh nhận diện được nguy cơ thông tin sai lệch (ảo giác AI) và rủi ro lộ dữ liệu cá nhân.',
-        aiToolAndMethod: 'Thảo luận tình huống thực tế về việc không nhập thông tin CCCD, mật khẩu hoặc ảnh cá nhân nhạy cảm lên các công cụ AI công cộng.',
-        ethicalAndSafetyNote: 'Tuân thủ nghiêm quy tắc bảo mật dữ liệu cá nhân và liêm chính học thuật theo Công văn 2422/BGDĐT-GDTrH.',
+        competencyArea: 'Nhận diện lừa đảo công nghệ cao & AI giả mạo (CV 2422 & ATM4)',
+        learningObjective:
+          'Học sinh nhận thức được các thủ đoạn lừa đảo trực tuyến có thể kết hợp tin nhắn tự động hoặc giả mạo giọng nói/hình ảnh, từ đó luôn kiểm chứng qua kênh độc lập.',
+        aiToolAndMethod:
+          'GV kết hợp phân tích 6 mẫu thẻ "Hồ sơ tin nhắn" và nhấn mạnh quy tắc xác minh trực tiếp (gọi điện nghe giọng, hỏi GVCN, mở ứng dụng chính thức).',
+        ethicalAndSafetyNote:
+          'Tuyệt đối không cung cấp CCCD, số tài khoản, mã OTP hoặc mật khẩu lên bất kì đường link lạ hay công cụ trực tuyến không rõ nguồn gốc.',
       },
     ],
     qualities: [
       {
-        name: 'Chăm chỉ',
-        description: 'Tích cực đọc tài liệu SGK, chủ động tìm tòi các ví dụ ứng dụng AI trong khoa học và đời sống.',
+        name: 'Trách nhiệm',
+        description:
+          'Có ý thức bảo vệ thông tin, tài khoản của bản thân và người thân; không chia sẻ, lan truyền tin nhắn lừa đảo; cảnh báo cho người khác khi phát hiện nguy cơ.',
       },
       {
-        name: 'Trung thực & Trách nhiệm',
-        description: 'Trung thực trong học thuật khi sử dụng AI; có trách nhiệm kiểm chứng thông tin và bảo vệ an toàn dữ liệu trên không gian mạng.',
+        name: 'Trung thực',
+        description:
+          'Không sử dụng tài khoản, thông tin của người khác; tôn trọng quyền riêng tư của bạn bè trong thảo luận.',
+      },
+      {
+        name: 'Chăm chỉ',
+        description: 'Tích cực tham gia nhiệm vụ nhóm, nhiệm vụ thực hành và nhiệm vụ về nhà.',
       },
     ],
+    integratedObjective:
+      'Học sinh nêu được những nguy cơ, tác hại khi tham gia các hoạt động trên Internet một cách thiếu hiểu biết, bất cẩn và cách đề phòng; trình bày được sơ lược về phần mềm độc hại và sử dụng được công cụ phòng chống (YCCĐ Tin học 10); nhận diện được ít nhất ba thủ đoạn lừa đảo trực tuyến qua dấu hiệu bất thường trên thẻ tin nhắn giả định, xử lí theo quy trình Nhận biết – Suy xét – Hành động (không bấm đường liên kết lạ, không cung cấp mật khẩu/OTP, kiểm chứng qua kênh độc lập, báo cáo) và hướng dẫn được người thân cách ứng phó (4.1.NC1b; 4.1.NC1c; 4.1.NC1d – ATM4).',
   },
   equipmentAndMaterials: {
     teacherPreparation: [
-      'Sách giáo khoa Tin học 12 - Bộ Kết nối tri thức với cuộc sống (File SGK_TinHoc_12_KetNoiTriThuc.pdf đính kèm, Bài 1, trang 5-10).',
-      'Kế hoạch bài dạy soạn theo mẫu Công văn 5512/BGDĐT-GDTrH, tích hợp Năng lực số CV 3456 và AI CV 2422.',
-      'Máy tính, máy chiếu, phiếu học tập số và đoạn video/hình ảnh minh họa hệ thống nhận dạng khuôn mặt, xe tự lái, dịch máy.',
+      'SGK Tin học 10 (Kết nối tri thức với cuộc sống), Bài 9, trang 43 – 48.',
+      'Máy tính, máy chiếu; phòng máy có hệ điều hành Windows hoặc phần mềm phòng chống phần mềm độc hại nhà trường đang sử dụng (dùng cho Hoạt động 2.4, 3, 4 ở tiết thứ hai).',
+      'Bộ ngữ liệu “Hồ sơ tin nhắn” gồm 6 mẫu tin nhắn giả định (5 mẫu lừa đảo đặc thù lứa tuổi THPT và 1 mẫu thông báo hợp lệ – mục 7.3.2), in thành thẻ cho 6 nhóm.',
+      'Phiếu học tập số 1 “Phân tích Nhận biết – Suy xét – Hành động” (khổ A3), bút dạ; rubric đánh giá (mục IV).',
+      'Bảng kiểm tự rà soát an toàn tài khoản (5 câu) và phiếu “Sơ đồ ứng phó khi nghi thiết bị, tài khoản bị xâm nhập” (in hoặc chiếu).',
     ],
     studentPreparation: [
-      'Sách giáo khoa Tin học 12 (Kết nối tri thức với cuộc sống), vở ghi, phiếu học tập nhóm.',
-      'Đọc trước Bài 1: Làm quen với Trí tuệ nhân tạo và tìm hiểu 2 ứng dụng AI trên điện thoại thông minh.',
+      'SGK Tin học 10, vở ghi; không cần mang điện thoại cá nhân (các hoạt động không yêu cầu học sinh truy cập tài khoản thật trên lớp).',
     ],
   },
   activities: [
     {
       id: 'ACT-1',
-      title: 'Hoạt động 1: Xác định vấn đề / Mở đầu (Khởi động)',
-      durationMinutes: 10,
-      objective: 'Tạo hứng thú học tập, giúp học sinh nhận thấy sự khác biệt giữa chương trình máy tính truyền thống và hệ thống có tích hợp Trí tuệ nhân tạo (AI).',
-      content: 'Tình huống mở đầu trong SGK Tin học 12 (trang 5): So sánh việc mở khóa điện thoại bằng mật khẩu số với việc mở khóa bằng nhận dạng khuôn mặt (FaceID) ngay cả khi người dùng đội mũ hoặc đeo kính.',
-      product: 'Câu trả lời của học sinh chỉ ra được: Hệ thống nhận dạng khuôn mặt có khả năng "nhận thức" và "học" các đặc điểm khuôn mặt thay vì chỉ so khớp chuỗi số cố định.',
+      title: '1. Hoạt động 1: Mở đầu – Xác định vấn đề',
+      durationMinutes: 5,
+      objective:
+        'Học sinh nhận ra Internet là môi trường mở, vừa thuận tiện vừa tiềm ẩn nhiều rủi ro, từ đó xác định vấn đề cần giải quyết của bài học: làm thế nào để nhận diện, phòng tránh và xử lí đúng các nguy cơ trên không gian mạng.',
+      integrationCode:
+        'NLS 4.1.NC1b (bước đầu nhận thức được sự đa dạng của rủi ro, đe dọa trong môi trường số); ATM4.',
+      content:
+        'Học sinh đọc đoạn mở đầu Bài 9 (SGK trang 43) và trả lời câu hỏi: “Không gian mạng là môi trường rất mở. Cần tự bảo vệ mình như thế nào?”; GV khảo sát nhanh bằng giơ tay: “Trong tháng vừa qua, em có nhận được tin nhắn, quảng cáo hay lời mời nào mà em thấy đáng ngờ không?” (chỉ giơ tay, không yêu cầu kể chi tiết).',
+      product: 'Câu trả lời cá nhân của học sinh; kết quả khảo sát nhanh của lớp.',
       implementation: {
-        step1TransferTask: 'GV trình chiếu tình huống mở đầu từ file SGK Tin học 12 đính kèm và đặt câu hỏi: "Vì sao điện thoại thông minh có thể nhận ra khuôn mặt chủ nhân ngay cả khi thay đổi kiểu tóc hoặc đeo kính? Khả năng đó khác gì với việc kiểm tra mật khẩu số thông thường?".',
-        step2PerformTask: 'HS suy nghĩ cá nhân trong 2 phút, sau đó trao đổi nhanh với bạn cùng bàn để tìm điểm khác biệt cốt lõi.',
-        step3ReportDiscuss: 'GV mời 2-3 HS trình bày ý kiến. Các HS khác nhận xét, bổ sung ví dụ thực tế (như tìm kiếm bằng giọng nói, gợi ý video).',
-        step4ConcludeJudge: 'GV nhận xét, đánh giá câu trả lời của HS và dẫn dắt vào bài học mới: Bài 1 - Làm quen với Trí tuệ nhân tạo.',
+        step1TransferTask: 'GV chiếu đoạn mở đầu Bài 9, nêu câu hỏi và tiến hành khảo sát giơ tay.',
+        step2PerformTask: 'HS suy nghĩ độc lập 1 phút.',
+        step3ReportDiscuss: 'GV gọi 2 – 3 HS trả lời; HS khác bổ sung.',
+        step4ConcludeJudge:
+          'GV nhận xét, dẫn dắt: phần lớn lớp đã từng gặp tin nhắn, lời mời đáng ngờ; vậy làm thế nào để nhận diện, phòng tránh và xử lí đúng? Đó là vấn đề bài học cần giải quyết.',
       },
-      digitalCompetencyIntegration3456: '[NLS 6.1 - Ứng dụng AI]: Học sinh nhận diện được sự hiện diện của công nghệ AI trong các thiết bị số quen thuộc hằng ngày.',
-      aiIntegration2422: '[Định hướng CV 2422]: Khơi gợi tư duy khám phá cách máy tính mô phỏng trí tuệ con người và vai trò của con người trong việc thiết kế hệ thống AI.',
+      digitalCompetencyIntegration3456:
+        'NLS 4.1.NC1b: Bước đầu nhận thức được sự đa dạng của rủi ro, đe dọa trong môi trường số.',
+      cyberSecurityIntegrationAtm:
+        'Nhóm ATM4 [B]: Khơi gợi nhận thức thực tế về các tin nhắn, lời mời đáng ngờ trên không gian mạng mà không xâm phạm quyền riêng tư của học sinh.',
+      aiIntegration2422:
+        'Nhận diện các tin nhắn quảng cáo/lừa đảo tự động phát tán hàng loạt trên môi trường Internet.',
     },
     {
       id: 'ACT-2-1',
-      title: 'Hoạt động 2.1: Hình thành kiến thức mới — Khái niệm và các đặc trưng cơ bản của AI',
-      durationMinutes: 25,
-      objective: 'Học sinh phát biểu được khái niệm AI và phân tích được 5 đặc trưng cơ bản của AI theo Mục 1 SGK Tin học 12.',
-      content: 'Nghiên cứu Mục 1. Khái niệm về Trí tuệ nhân tạo (AI) và Hoạt động 1 trong file SGK đính kèm: Tìm hiểu khái niệm AI và 5 đặc trưng cốt lõi (Khả năng học, Khả năng suy luận, Khả năng nhận thức, Khả năng hiểu ngôn ngữ, Khả năng giải quyết vấn đề).',
-      product: 'Phiếu học tập số 1 hoàn chỉnh của các nhóm: Nêu đúng định nghĩa AI và ghép nối chính xác 5 đặc trưng của AI với các hệ thống thực tế trong SGK.',
+      title: '2.1. Hoạt động 2.1: Tìm hiểu nguy cơ và tác hại khi tham gia Internet',
+      durationMinutes: 8,
+      objective:
+        'Học sinh nêu được năm nhóm nguy cơ trên mạng theo SGK (tin giả, tin phản văn hoá; lừa đảo trên mạng; lộ thông tin cá nhân; bắt nạt trên không gian mạng; nghiện mạng) và tác hại tương ứng; lấy được ví dụ về nguy cơ khi kết bạn, xem tin tức, tải phần mềm.',
+      integrationCode: 'NLS 4.1.NC1b; ATM4.',
+      content:
+        'HS đọc mục 1 SGK trang 43 – 44, liệt kê năm nhóm nguy cơ trên mạng và thực hiện Hoạt động 1 SGK (mỗi nhóm cho một ví dụ về một trong ba tình huống: kết bạn, xem tin tức, tải phần mềm).',
+      product: 'Bảng liệt kê năm nhóm nguy cơ, tác hại và ví dụ của nhóm.',
       implementation: {
-        step1TransferTask: 'GV chia lớp thành 4 nhóm, yêu cầu đọc Mục 1 trong file SGK đính kèm và hoàn thành Phiếu học tập số 1: (1) AI là gì? (2) Phân tích 5 đặc trưng của AI qua các ví dụ: hệ thống dự báo thời tiết, trợ lý ảo Siri/Google Assistant, phần mềm đọc chữ viết tay, xe tự lái.',
-        step2PerformTask: 'HS đọc SGK, thảo luận nhóm để điền thông tin vào bảng phân tích 5 đặc trưng của AI. GV quan sát, hướng dẫn các nhóm phân biệt rõ "Khả năng nhận thức" (thu nhận dữ liệu qua cảm biến/camera) và "Khả năng suy luận" (áp dụng quy tắc logic để ra quyết định).',
-        step3ReportDiscuss: 'Đại diện 2 nhóm lên bảng trình bày kết quả Phiếu học tập số 1. Các nhóm còn lại đặt câu hỏi phản biện và đối chiếu với SGK.',
-        step4ConcludeJudge: 'GV chuẩn hóa kiến thức theo Hộp kiến thức SGK Tin học 12: AI là khả năng của máy tính thực hiện các công việc mang tính trí tuệ của con người, bao gồm 5 đặc trưng cơ bản: Học, Suy luận, Nhận thức, Hiểu ngôn ngữ và Giải quyết vấn đề.',
+        step1TransferTask:
+          'GV chia lớp thành 6 nhóm (6 – 7 HS/nhóm, giữ nguyên nhóm cho nội dung 2.2 và Hoạt động 4), giao nhiệm vụ đọc SGK và thực hiện Hoạt động 1 SGK.',
+        step2PerformTask: 'Các nhóm đọc SGK, thảo luận trong 5 phút.',
+        step3ReportDiscuss: 'Đại diện 2 nhóm trình bày nhanh; các nhóm khác bổ sung ví dụ.',
+        step4ConcludeJudge:
+          'GV chuẩn hoá năm nhóm nguy cơ (SGK); nhấn mạnh lừa đảo trực tuyến là nguy cơ gây hậu quả trực tiếp về tài khoản, tài chính và chuyển sang nội dung 2.2.',
       },
-      digitalCompetencyIntegration3456: '[NLS 1.2 & NLS 2.2]: Học sinh khai thác thông tin có cấu trúc từ tài liệu SGK số hóa và hợp tác nhóm để hệ thống hóa 5 đặc trưng của AI.',
-      aiIntegration2422: '[Định hướng CV 2422]: Giúp học sinh hiểu bản chất khoa học của AI (học từ dữ liệu, nhận thức qua cảm biến) thay vì thần thánh hóa AI.',
+      digitalCompetencyIntegration3456:
+        'NLS 4.1.NC1b: Phân loại được 5 nhóm rủi ro và đe dọa phổ biến khi tham gia Internet.',
+      cyberSecurityIntegrationAtm:
+        'Nhóm ATM4 [B]: Xác định lừa đảo trực tuyến và lộ thông tin cá nhân là nguy cơ trọng tâm cần rèn luyện kĩ năng ứng phó.',
+      aiIntegration2422:
+        'Lưu ý nguy cơ tin giả, tin sai lệch do công cụ tự động tạo ra khi xem tin tức trên mạng.',
     },
     {
       id: 'ACT-2-2',
-      title: 'Hoạt động 2.2: Hình thành kiến thức mới — Phân loại AI và một số lĩnh vực ứng dụng của AI',
-      durationMinutes: 25,
-      objective: 'Phân biệt được AI hẹp (ANI) và AI tổng quát (AGI); kể tên và mô tả được các ứng dụng tiêu biểu của AI trong đời sống.',
-      content: 'Nghiên cứu Mục 2 trong file SGK Tin học 12 đính kèm: Phân biệt Trí tuệ nhân tạo hẹp (AI yếu) và Trí tuệ nhân tạo tổng quát (AI mạnh); tìm hiểu các ứng dụng: Hệ chuyên gia MYCIN, người máy thông minh Asimo, Google Dịch, nhận dạng khuôn mặt và chữ viết tay.',
-      product: 'Bảng so sánh AI hẹp (ANI) và AI tổng quát (AGI) cùng sơ đồ tư duy các ứng dụng AI tiêu biểu.',
+      title: '2.2. Hoạt động 2.2: “Phòng phân tích tin nhắn: Nhận biết – Suy xét – Hành động” (Trọng tâm tích hợp)',
+      durationMinutes: 22,
+      psychologicalSafetyNote:
+        'Các mẫu tin nhắn là giả định, không dùng tên thật của ngân hàng, cơ sở giáo dục, cá nhân; GV không yêu cầu học sinh kể lại trải nghiệm bị lừa đảo của bản thân hay gia đình trước lớp. Nếu học sinh tự nguyện chia sẻ, GV tiếp nhận không phán xét và trao đổi riêng khi cần.',
+      objective:
+        'Học sinh nhận diện được ít nhất ba thủ đoạn lừa đảo trực tuyến phổ biến với học sinh THPT (tuyển cộng tác viên kèm yêu cầu giấy tờ, tài khoản ngân hàng; giả danh tổ chức kèm mã QR/OTP; tài khoản người quen bị chiếm) qua dấu hiệu bất thường; phân biệt được tin nhắn lừa đảo với thông báo bảo mật hợp lệ nhờ kiểm chứng qua kênh độc lập; lập được chuỗi hành động ứng phó theo quy trình Nhận biết – Suy xét – Hành động và viết được lời khuyên hướng dẫn người thân cách ứng phó.',
+      integrationCode:
+        'NLS 4.1.NC1b (Nhận biết), 4.1.NC1d (Suy xét – kiểm chứng độ tin cậy), 4.1.NC1c (Hành động); Yêu cầu An toàn mạng toàn diện – Nhóm ATM4 [B].',
+      content:
+        'Các nhóm phân tích 2 mẫu tin nhắn giả định được giao theo ba bước Nhận biết – Suy xét – Hành động và viết lời khuyên cho người thân.',
+      product:
+        'Phiếu học tập số 1 “Phân tích Nhận biết – Suy xét – Hành động” do các nhóm hoàn thành, chỉ rõ kết luận (lừa đảo/hợp lệ), dấu hiệu bất thường, thủ đoạn tâm lí bị khai thác, cách kiểm chứng, chuỗi hành động an toàn và lời khuyên cho người thân.',
       implementation: {
-        step1TransferTask: 'GV giao nhiệm vụ cho HS đọc Mục 2 trong SGK và trả lời 2 câu hỏi: (1) Các hệ thống AI hiện nay (như ChatGPT, phần mềm cờ vua AlphaGo, nhận dạng vân tay) thuộc loại AI hẹp hay AI tổng quát? Vì sao? (2) Nêu vai trò của hệ chuyên gia MYCIN và robot Asimo trong SGK.',
-        step2PerformTask: 'HS làm việc theo cặp đôi, đọc thông tin trong SGK, thảo luận và ghi câu trả lời vào vở.',
-        step3ReportDiscuss: 'GV gọi đại diện các cặp trình bày bảng so sánh ANI và AGI. GV tổ chức thảo luận nhanh về tính an toàn dữ liệu khi sử dụng ứng dụng nhận dạng khuôn mặt.',
-        step4ConcludeJudge: 'GV chốt kiến thức theo Hộp kiến thức SGK: (1) AI hẹp được thiết kế để giải quyết một nhiệm vụ cụ thể; (2) AI tổng quát là mục tiêu dài hạn nhằm tự học và thực hiện nhiều công việc giống con người; (3) AI ứng dụng rộng rãi trong y tế, giao thông, giáo dục, dịch thuật.',
+        step1TransferTask:
+          'Mỗi nhóm nhận 2 thẻ “Hồ sơ tin nhắn” (Nhóm 1: Mẫu 1, 6; Nhóm 2: Mẫu 2, 4; Nhóm 3: Mẫu 3, 5; Nhóm 4: Mẫu 1, 3; Nhóm 5: Mẫu 2, 5; Nhóm 6: Mẫu 4, 6 – mỗi mẫu được hai nhóm phân tích độc lập để đối chiếu). Nhóm kết luận mẫu nào là lừa đảo, mẫu nào hợp lệ, hoàn thành Phiếu học tập số 1 theo ba cột Nhận biết – Suy xét – Hành động và viết một câu lời khuyên gửi người thân.',
+        step2PerformTask:
+          'HS làm việc nhóm trong 12 phút; khoanh tròn các dấu hiệu bất thường trực tiếp trên thẻ tin nhắn; thống nhất chuỗi hành động theo đúng thứ tự. GV quan sát, gợi ý cho nhóm còn lúng túng bằng câu hỏi: “Tin nhắn muốn em làm gì? Vì sao lại gấp như vậy? Em có thể kiểm tra điều này qua kênh nào khác?”',
+        step3ReportDiscuss:
+          'Các nhóm dán phiếu lên bảng. Đại diện 3 nhóm trình bày (ưu tiên các cặp nhóm cùng phân tích một mẫu để so sánh). Các nhóm khác phản biện, đặc biệt với Mẫu 6: “Có phải mọi thông báo bảo mật đều là lừa đảo? Dựa vào đâu để phân biệt?”',
+        step4ConcludeJudge:
+          'GV nhận xét, chuẩn hoá quy trình Nhận biết – Suy xét – Hành động; chốt nguyên tắc: không cung cấp mã OTP, mật khẩu cho bất kì ai; luôn kiểm chứng qua kênh độc lập; khi đã lỡ cung cấp thông tin, hành động ngay (đổi mật khẩu, liên hệ ngân hàng/nhà cung cấp dịch vụ, báo người lớn). GV dùng Phiếu học tập số 1 của các nhóm và rubric (mục IV) để nhận xét mức độ đạt yêu cầu ATM4 và các chỉ báo 4.1.NC1b, 4.1.NC1d, 4.1.NC1c trong đánh giá thường xuyên; không lập hồ sơ minh chứng riêng.',
       },
-      digitalCompetencyIntegration3456: '[NLS 4.2 & NLS 6.1]: Học sinh đánh giá được phạm vi ứng dụng của AI hẹp và biết cách bảo vệ dữ liệu sinh trắc học cá nhân khi sử dụng các ứng dụng nhận dạng.',
-      aiIntegration2422: '[Định hướng CV 2422]: Giáo dục học sinh thái độ sử dụng AI có trách nhiệm, hiểu rõ các hệ thống AI hiện tại đều là AI hẹp và có thể mắc sai sót nên luôn cần con người kiểm tra.',
+      digitalCompetencyIntegration3456:
+        'NLS 4.1.NC1b (Nhận biết dấu hiệu), NLS 4.1.NC1d (Suy xét – kiểm chứng độ tin cậy qua kênh độc lập), NLS 4.1.NC1c (Hành động bảo mật an toàn).',
+      cyberSecurityIntegrationAtm:
+        'Nhóm ATM4 [B]: Hoàn thành Phiếu học tập số 1 phân tích 6 mẫu "Hồ sơ tin nhắn" (5 mẫu lừa đảo + 1 mẫu hợp lệ) theo đúng 3 bước Nhận biết – Suy xét – Hành động và viết lời khuyên cho người thân.',
+      aiIntegration2422:
+        'Phân biệt thông báo hệ thống tự động hợp lệ trong ứng dụng (Mẫu 6) với tin nhắn giả mạo đính kèm đường link rút gọn/mã QR độc hại.',
+    },
+    {
+      id: 'ACT-2-3',
+      title: '2.3. Hoạt động 2.3: Bảo vệ dữ liệu cá nhân và phòng vệ khi bị bắt nạt trên mạng',
+      durationMinutes: 10,
+      objective:
+        'Học sinh nêu được các biện pháp bảo vệ thông tin cá nhân, tài khoản (mật khẩu mạnh, không dùng chung, xác thực hai lớp, không chia sẻ mã OTP, đăng xuất khi dùng máy chung) và một vài cách phòng vệ khi bị bắt nạt trên mạng; chỉ ra được các tình huống có thể làm lộ mật khẩu tài khoản.',
+      integrationCode: 'NLS 4.2.NC1a, 2.6.NC1b; ATM4.',
+      content:
+        'HS đọc hai khung biện pháp trong SGK (bảo vệ thông tin cá nhân; phòng chống hành vi bắt nạt) và trả lời câu hỏi (1) SGK trang 44: Đưa ra một số tình huống có thể làm lộ mật khẩu tài khoản.',
+      product: 'Câu trả lời của học sinh ghi vào vở.',
+      implementation: {
+        step1TransferTask:
+          'GV giao câu hỏi SGK, yêu cầu HS làm theo kĩ thuật suy nghĩ – cặp đôi – chia sẻ.',
+        step2PerformTask: 'HS đọc SGK và suy nghĩ cá nhân 3 phút, trao đổi cặp đôi 3 phút.',
+        step3ReportDiscuss:
+          'GV gọi 1 – 2 cặp trình bày (ví dụ tình huống lộ mật khẩu: ghi mật khẩu ở nơi người khác đọc được; quên đăng xuất ở máy tính dùng chung; đăng nhập qua Wi-Fi công cộng; nhập mật khẩu vào trang giả mạo; dùng một mật khẩu cho nhiều tài khoản).',
+        step4ConcludeJudge:
+          'GV chốt các biện pháp bảo vệ thông tin cá nhân, tài khoản và 5 việc nên làm khi bị bắt nạt trên mạng (không đáp trả, lưu bằng chứng, chia sẻ với bố mẹ/thầy cô, chặn và báo cáo, báo cơ quan công an khi sự việc nghiêm trọng). Cuối tiết thứ nhất, GV dặn HS đọc trước mục 2 SGK (Phần mềm độc hại).',
+      },
+      digitalCompetencyIntegration3456:
+        'NLS 4.2.NC1a (Bảo vệ dữ liệu cá nhân và quyền riêng tư), NLS 2.6.NC1b (Bảo vệ danh tính trực tuyến của bản thân).',
+      cyberSecurityIntegrationAtm:
+        'Nhóm ATM4 [B]: Thực hành nhận diện 5 tình huống lộ mật khẩu và 5 nguyên tắc tự vệ khi bị bắt nạt trên không gian mạng.',
+      aiIntegration2422:
+        'Bảo mật thông tin tài khoản và không chia sẻ dữ liệu nhạy cảm lên các nền tảng trực tuyến.',
+    },
+    {
+      id: 'ACT-2-4',
+      title: '2.4. Hoạt động 2.4: Tìm hiểu phần mềm độc hại',
+      durationMinutes: 12,
+      objective:
+        'Học sinh trình bày được sơ lược về phần mềm độc hại (virus, worm, trojan và các dạng spyware, keylogger, backdoor, rootkit), tác hại và cách phòng chống; nhận ra đường liên kết, tệp đính kèm lạ trong tin nhắn lừa đảo cũng là con đường phát tán phần mềm độc hại.',
+      integrationCode: 'NLS 4.1.NC1b, 4.1.NC1a; ATM4.',
+      content:
+        'HS trả lời câu hỏi Hoạt động 2 SGK trang 44 (“Em hiểu gì về virus máy tính? Có phải tất cả phần mềm độc hại đều là virus?”); đọc mục 2 SGK trang 44 – 46 (cơ chế hoạt động; tác hại qua các ví dụ Melissa, Code Red, WannaCry, tấn công từ chối dịch vụ; biện pháp phòng chống) và hoàn thành bảng tổng kết ba loại phần mềm độc hại.',
+      product:
+        'Bảng tổng kết theo cặp: Virus – không hoàn chỉnh (đoạn mã gắn vào phần mềm khác), lây khi chạy phần mềm đã nhiễm, phá hoại phần mềm, dữ liệu; Worm – phần mềm hoàn chỉnh, tự lây qua lỗ hổng bảo mật hoặc lừa người dùng chạy, lây lan nhanh, có thể gây quá tải hệ thống; Trojan – phần mềm hoàn chỉnh, không tự lây (người dùng bị lừa cài đặt), đánh cắp thông tin, chiếm quyền điều khiển máy.',
+      implementation: {
+        step1TransferTask:
+          'Đầu tiết thứ hai, GV nêu câu hỏi Hoạt động 2 SGK, mời 1 – 2 HS trả lời nhanh; sau đó giao nhiệm vụ đọc SGK và hoàn thành bảng tổng kết theo cặp.',
+        step2PerformTask: 'HS đọc SGK, thảo luận cặp đôi 7 phút.',
+        step3ReportDiscuss:
+          'Đại diện 2 cặp trình bày bảng tổng kết; lớp nhận xét. GV liên hệ nội dung 2.2: đường liên kết lạ trong Mẫu 4, Mẫu 5 cũng là con đường phát tán phần mềm độc hại.',
+        step4ConcludeJudge:
+          'GV chốt Hộp kiến thức: không tải, sao chép phần mềm không rõ nguồn; không mở liên kết, tệp đính kèm khi chưa rõ nguồn gốc (kể cả từ bạn bè – cần xác minh qua kênh khác); không để lộ mật khẩu; sử dụng phần mềm phòng chống phần mềm độc hại.',
+      },
+      digitalCompetencyIntegration3456:
+        'NLS 4.1.NC1b (Nhận thức cơ chế lây lan của Virus, Worm, Trojan), NLS 4.1.NC1a (Biện pháp bảo vệ thiết bị và nội dung số).',
+      cyberSecurityIntegrationAtm:
+        'Nhóm ATM4 [B]: Kết nối trực tiếp nguy cơ bấm vào đường liên kết lạ trong tin nhắn lừa đảo (Mẫu 4, Mẫu 5) với nguy cơ nhiễm Trojan/Spyware đánh cắp tài khoản.',
+      aiIntegration2422:
+        'Hiểu cơ chế phần mềm bảo mật hiện đại cập nhật mẫu nhận diện tự động để phát hiện mã độc mới.',
     },
     {
       id: 'ACT-3',
-      title: 'Hoạt động 3: Luyện tập',
-      durationMinutes: 15,
-      objective: 'Củng cố kiến thức về khái niệm, đặc trưng và ứng dụng của AI thông qua hệ thống câu hỏi Luyện tập trong SGK.',
-      content: 'Giải quyết các câu hỏi phần Luyện tập trong file SGK Tin học 12 đính kèm:\n- Câu 1: Nêu ví dụ về một ứng dụng AI và chỉ rõ các đặc trưng trí tuệ nhân tạo thể hiện trong ứng dụng đó.\n- Câu 2: Phân biệt chương trình tính lương tự động bằng công thức cố định trong bảng tính với hệ thống AI dự đoán xu hướng mua sắm của khách hàng.',
-      product: 'Lời giải chi tiết của học sinh:\n- Câu 1: Ví dụ xe ô tô tự lái (Khả năng nhận thức: camera/cảm biến nhận biết vật cản, biển báo; Khả năng suy luận & giải quyết vấn đề: tính toán lộ trình, phanh hoặc đánh lái an toàn; Khả năng học: học từ dữ liệu hành trình).\n- Câu 2: Chương trình tính lương chỉ thực hiện công thức cố định do người lập trình đặt sẵn (không phải AI), còn hệ thống dự đoán xu hướng mua sắm có khả năng tự học từ dữ liệu lịch sử khách hàng (là ứng dụng AI).',
+      title: '3. Hoạt động 3: Luyện tập',
+      durationMinutes: 20,
+      objective:
+        'Học sinh sử dụng được phần mềm phòng chống phần mềm độc hại để thiết lập tuỳ chọn và quét virus; tự rà soát được mức độ an toàn của một tài khoản quan trọng theo bảng kiểm và lập được kế hoạch ba việc cải thiện.',
+      integrationCode: 'NLS 4.1.NC1a, 4.1.NC1c, 2.6.NC1b, 4.2.NC1a; ATM4.',
+      content:
+        '- Nhiệm vụ 1 (theo cặp, 13 phút): Thực hiện phần THỰC HÀNH SGK trang 46 – 48: mở Windows Security > Virus & threat protection; tìm hiểu các kiểu quét (Quick scan, Full scan, Custom scan); quét nhanh hệ thống và quét một thư mục bằng lệnh Scan with Microsoft Defender; trả lời câu Luyện tập 2 SGK trang 48.\n- Nhiệm vụ 2 (cá nhân, 7 phút): Tự đánh giá (trên giấy, không đăng nhập) một tài khoản quan trọng nhất của mình theo bảng kiểm 5 câu (mật khẩu riêng, đủ mạnh; đã bật xác thực hai lớp; thư/số điện thoại khôi phục còn dùng được; đã kiểm tra thiết bị đăng nhập; không dùng chung mật khẩu với tài khoản khác) – chỉ đánh dấu Có/Chưa, không ghi mật khẩu hay tên tài khoản; HS chưa có tài khoản riêng đánh giá một tài khoản giả định do GV mô tả; viết ba việc sẽ làm trong tuần.',
+      product:
+        'Ảnh chụp màn hình kết quả quét nộp vào thư mục lớp; câu trả lời Luyện tập 2 (các trường hợp có thể bị nhiễm phần mềm độc hại và biện pháp phòng chống tương ứng); phiếu tự rà soát và kế hoạch ba việc (HS tự giữ, chỉ chia sẻ khi tự nguyện).',
       implementation: {
-        step1TransferTask: 'GV chiếu 2 câu hỏi Luyện tập bám sát SGK và yêu cầu HS hoàn thành cá nhân vào phiếu trả lời nhanh.',
-        step2PerformTask: 'HS độc lập vận dụng kiến thức vừa học ở Mục 1 và Mục 2 để phân tích và viết câu trả lời.',
-        step3ReportDiscuss: 'GV mời 2 HS trình bày bài làm trước lớp; các HS khác chấm chéo theo đáp án hiển thị trên màn hình.',
-        step4ConcludeJudge: 'GV nhận xét, tuyên dương các HS trả lời chính xác và lưu ý lỗi thường gặp khi nhầm lẫn giữa phần mềm tự động hóa thông thường với hệ thống AI.',
+        step1TransferTask:
+          'GV làm mẫu trên máy chiếu các bước truy cập chức năng bảo vệ, giao Nhiệm vụ 1; sau đó chiếu bảng kiểm 5 câu và giao Nhiệm vụ 2.',
+        step2PerformTask:
+          'HS thực hành theo cặp trên máy tính, GV quan sát, hỗ trợ; HS làm bảng kiểm cá nhân trên giấy, không đăng nhập tài khoản cá nhân trên máy phòng thực hành.',
+        step3ReportDiscuss:
+          'GV mời 1 – 2 HS trình bày kết quả quét và giải thích ý nghĩa các kiểu quét; mời 2 HS tự nguyện chia sẻ kế hoạch ba việc (không chia sẻ thông tin tài khoản).',
+        step4ConcludeJudge:
+          'GV nhận xét, nhấn mạnh việc cập nhật hệ điều hành và mẫu nhận diện virus thường xuyên; không tắt phần mềm bảo vệ để cài phần mềm không rõ nguồn; dùng mật khẩu riêng, đủ mạnh kết hợp xác thực hai lớp.',
       },
-      digitalCompetencyIntegration3456: '[NLS 5.1 - Giải quyết vấn đề số]: Học sinh phân tích và phân loại chính xác các giải pháp phần mềm truyền thống và giải pháp tích hợp AI.',
-      aiIntegration2422: '[Định hướng CV 2422]: Rèn luyện tư duy phản biện khi đánh giá một công cụ phần mềm có thực sự ứng dụng Trí tuệ nhân tạo hay không.',
+      digitalCompetencyIntegration3456:
+        'NLS 4.1.NC1a, 4.1.NC1c, 2.6.NC1b, 4.2.NC1a: Thực hành quét mã độc bằng Windows Security và tự rà soát bảo mật tài khoản.',
+      cyberSecurityIntegrationAtm:
+        'Nhóm ATM4 [B]: Sản phẩm Bảng kiểm tự rà soát an toàn tài khoản (5 câu) trên giấy (đảm bảo tuyệt đối không đăng nhập tài khoản thật trên máy phòng thực hành) và kế hoạch 3 việc cải thiện.',
+      aiIntegration2422:
+        'Rèn luyện thói quen kiểm tra bảo mật định kì và bảo vệ thông tin định danh cá nhân.',
     },
     {
       id: 'ACT-4',
-      title: 'Hoạt động 4: Vận dụng (Tích hợp thực hành Năng lực số CV 3456 & AI CV 2422)',
-      durationMinutes: 15,
-      objective: 'Vận dụng kiến thức bài học để khai thác công cụ AI có trách nhiệm và tìm hiểu ứng dụng AI trong lĩnh vực học tập.',
-      content: 'Thực hiện nhiệm vụ phần Vận dụng trong SGK kết hợp thực hành theo Công văn 2422/BGDĐT-GDTrH: Thiết kế một câu lệnh (Prompt) chuẩn mực để hỏi trợ lý AI về 3 ứng dụng của AI trong y tế hoặc giáo dục tại Việt Nam, sau đó kiểm chứng lại thông tin bằng SGK và nguồn tin chính thống.',
-      product: 'Báo cáo ngắn của học sinh gồm: (1) Câu lệnh Prompt đã dùng; (2) Tóm tắt 3 ứng dụng AI thu được; (3) Kết quả kiểm chứng độ chính xác (Fact-check) gắn với các đặc trưng của AI đã học trong SGK.',
+      title: '4. Hoạt động 4: Vận dụng (13 phút trên lớp và nhiệm vụ về nhà)',
+      durationMinutes: 13,
+      objective:
+        'Học sinh vận dụng kiến thức cả bài để lập phương án ứng phó khi nghi thiết bị, tài khoản bị xâm nhập (nhận diện dấu hiệu bị xâm phạm, khôi phục tài khoản); hướng dẫn được người thân nhận diện và ứng phó với một thủ đoạn lừa đảo đã học (biểu hiện Bậc 5); mở rộng hiểu biết về tấn công mạng.',
+      integrationCode:
+        'NLS 4.1.NC1c, 2.6.NC1b; ATM4 (biểu hiện Bậc 5: hướng dẫn được người khác cách ứng phó).',
+      content:
+        '- Trên lớp: Các nhóm lập “Sơ đồ ứng phó khi nghi máy tính hoặc tài khoản bị xâm nhập” theo Nhận biết – Suy xét – Hành động: nêu ít nhất ba dấu hiệu bị xâm phạm (đăng nhập từ thiết bị lạ; nhận mã OTP hoặc thông báo đổi mật khẩu mà mình không yêu cầu; tin nhắn tự gửi đi; xuất hiện ứng dụng lạ) và các bước xử lí (ngắt kết nối mạng, quét phần mềm độc hại, đổi mật khẩu từ một thiết bị an toàn khác, đăng xuất các phiên đăng nhập lạ, bật xác thực hai lớp, báo cáo nền tảng, thông báo cho người liên hệ, báo người có trách nhiệm).\n- Về nhà: (1) Hướng dẫn một người thân nhận diện và ứng phó với một thủ đoạn lừa đảo đã học, ghi chép ngắn (thủ đoạn đã hướng dẫn, lời khuyên, phản hồi của người thân); (2) thực hiện Vận dụng 1 hoặc 2 SGK trang 48 (tìm hiểu tấn công từ chối dịch vụ hoặc một loại worm), sử dụng ít nhất hai nguồn tin cậy và ghi nguồn; (3) trả lời câu hỏi (2) SGK trang 44.',
+      product:
+        'Sơ đồ ứng phó của nhóm; ghi chép ngắn về việc hướng dẫn người thân; bài tìm hiểu ngắn có ghi nguồn (nộp ở tiết học sau).',
       implementation: {
-        step1TransferTask: 'GV hướng dẫn HS cấu trúc viết Prompt an toàn, hiệu quả theo CV 2422 (Nêu rõ bối cảnh + Yêu cầu cụ thể + Yêu cầu trích dẫn rõ đặc trưng AI) và giao nhiệm vụ thực hiện tại lớp hoặc hoàn thiện ở nhà.',
-        step2PerformTask: 'HS phác thảo câu lệnh Prompt, trao đổi nhóm để tối ưu câu lệnh và kiểm chứng thông tin đối chiếu với kiến thức SGK.',
-        step3ReportDiscuss: 'Đại diện 1-2 nhóm chia sẻ mẫu câu lệnh Prompt và cách kiểm chứng thông tin do AI cung cấp.',
-        step4ConcludeJudge: 'GV tổng kết bài học, nhấn mạnh thông điệp của Công văn 2422/BGDĐT-GDTrH: "Sử dụng AI thông minh, có đạo đức, luôn kiểm chứng thông tin và bảo mật dữ liệu cá nhân".',
+        step1TransferTask:
+          'GV giao nhiệm vụ lập sơ đồ ứng phó (giữ nguyên nhóm như nội dung 2.2) và nhiệm vụ về nhà.',
+        step2PerformTask: 'HS làm việc nhóm 7 phút.',
+        step3ReportDiscuss: 'Đại diện 1 nhóm trình bày sơ đồ; các nhóm khác bổ sung.',
+        step4ConcludeJudge:
+          'GV tổng kết Bài 9 bằng sơ đồ: Nguy cơ – Dấu hiệu – Nhận biết – Suy xét – Hành động – Phòng chống phần mềm độc hại; dặn dò HS hoàn thành nhiệm vụ về nhà. Ở tiết học sau, GV dùng ghi chép hướng dẫn người thân làm minh chứng bổ sung cho tiêu chí 4 của rubric (biểu hiện Bậc 5).',
       },
-      digitalCompetencyIntegration3456: '[NLS 1.2, NLS 3.1 & NLS 6.2]: Học sinh sáng tạo nội dung báo cáo số, biết cách khai thác và kiểm chứng thông tin từ công cụ AI.',
-      aiIntegration2422: '[Định hướng CV 2422]: Học sinh thực hành trực tiếp kỹ năng viết Prompt, kiểm chứng thông tin (chống ảo giác AI) và tuân thủ liêm chính học thuật.',
+      digitalCompetencyIntegration3456:
+        'NLS 4.1.NC1c, 2.6.NC1b: Thiết lập quy trình khôi phục tài khoản và bảo vệ danh tính số khi có sự cố.',
+      cyberSecurityIntegrationAtm:
+        'Nhóm ATM4 [B] (Biểu hiện Bậc 5): Lập Sơ đồ ứng phó khi nghi thiết bị/tài khoản bị xâm nhập và trực tiếp hướng dẫn người thân cách nhận diện, phòng tránh lừa đảo.',
+      aiIntegration2422:
+        'Tra cứu mở rộng về tấn công DoS/Worm từ ít nhất 2 nguồn tin cậy và ghi rõ nguồn trích dẫn.',
     },
   ],
   assessmentRubric: [
     {
-      criteria: '1. Kiến thức cốt lõi theo SGK (CV 5512)',
-      levelGood: 'Giải thích chính xác khái niệm AI, phân tích rõ 5 đặc trưng của AI và phân biệt chuẩn xác AI hẹp (ANI) với AI tổng quát (AGI) kèm ví dụ thực tế.',
-      levelPass: 'Nêu được khái niệm AI, kể tên được các đặc trưng cơ bản và phân biệt được AI hẹp với AI tổng quát nhưng ví dụ còn đơn giản.',
-      levelNeedEffort: 'Chưa nêu đầy đủ các đặc trưng của AI hoặc còn nhầm lẫn giữa phần mềm tự động thông thường với hệ thống AI.',
+      criteria: '1. NHẬN BIẾT – Nhận diện dấu hiệu (4.1.NC1b; ATM4)',
+      levelGood:
+        'Kết luận đúng cả 2 mẫu; nêu được từ 3 dấu hiệu bất thường trở lên mỗi mẫu lừa đảo.',
+      levelFair: 'Kết luận đúng cả 2 mẫu; nêu được 2 dấu hiệu mỗi mẫu.',
+      levelPass: 'Kết luận đúng; nêu được 1 dấu hiệu chính.',
+      levelNeedEffort: 'Kết luận sai hoặc không chỉ ra dấu hiệu nào.',
     },
     {
-      criteria: '2. Năng lực số (Theo Công văn 3456/BGDĐT-GDTrH)',
-      levelGood: 'Chủ động khai thác thông tin số, hợp tác nhóm hiệu quả, biết bảo vệ dữ liệu sinh trắc học/cá nhân và đánh giá đúng độ tin cậy của thông tin.',
-      levelPass: 'Thực hiện được việc tra cứu thông tin và làm việc nhóm trong môi trường số theo hướng dẫn của giáo viên.',
-      levelNeedEffort: 'Cần hỗ trợ thêm trong kỹ năng chọn lọc và đánh giá độ tin cậy của thông tin số.',
+      criteria: '2. SUY XÉT – Phân tích thủ đoạn và kiểm chứng (4.1.NC1d; ATM4)',
+      levelGood:
+        'Gọi tên đúng thủ đoạn tâm lí, nêu nguy cơ cụ thể và cách kiểm chứng qua kênh độc lập phù hợp.',
+      levelFair: 'Gọi tên đúng thủ đoạn và nêu được cách kiểm chứng.',
+      levelPass: 'Nêu được thủ đoạn hoặc cách kiểm chứng.',
+      levelNeedEffort: 'Không nêu được thủ đoạn và cách kiểm chứng.',
     },
     {
-      criteria: '3. Năng lực ứng dụng AI có trách nhiệm (Theo Công văn 2422/BGDĐT-GDTrH)',
-      levelGood: 'Viết được câu lệnh (Prompt) rõ ràng, kiểm chứng chéo kết quả của AI với SGK Tin học và tuân thủ tuyệt đối đạo đức AI, bảo mật dữ liệu.',
-      levelPass: 'Biết đặt câu hỏi cho công cụ AI và bước đầu có đối chiếu kết quả với kiến thức trong sách giáo khoa.',
-      levelNeedEffort: 'Sao chép thụ động câu trả lời của AI mà chưa kiểm chứng hoặc chưa rõ nguyên tắc an toàn dữ liệu.',
+      criteria: '3. HÀNH ĐỘNG – Hành động an toàn (4.1.NC1c; ATM4)',
+      levelGood:
+        'Chuỗi hành động đầy đủ, đúng thứ tự; có xử lí trường hợp đã lỡ cung cấp thông tin.',
+      levelFair: 'Chuỗi hành động đúng, còn thiếu một bước.',
+      levelPass:
+        'Nêu được hành động an toàn cơ bản (không bấm, không gửi, báo người lớn).',
+      levelNeedEffort: 'Đề xuất hành động gây thêm rủi ro hoặc không đề xuất.',
+    },
+    {
+      criteria: '4. Hướng dẫn người khác (biểu hiện Bậc 5; ATM4)',
+      levelGood:
+        'Lời khuyên đúng, nêu được cả dấu hiệu nhận diện và việc cần làm, ngắn gọn, phù hợp người nhận, dễ ghi nhớ.',
+      levelFair: 'Lời khuyên đúng nhưng còn dài hoặc chưa phù hợp người nhận.',
+      levelPass: 'Lời khuyên đúng một phần (chỉ nêu dấu hiệu hoặc chỉ nêu việc cần làm).',
+      levelNeedEffort: 'Không có hoặc lời khuyên sai.',
+    },
+  ],
+  rubricConclusionRule:
+    'Nhóm đạt yêu cầu ATM4 và chỉ báo 4.1.NC1b, 4.1.NC1d, 4.1.NC1c khi đạt từ mức Đạt trở lên ở cả bốn tiêu chí; tiêu chí 4 đồng thời là minh chứng cho biểu hiện Bậc 5 (hướng dẫn người khác cách ứng phó). Kết quả dùng để nhận xét trong đánh giá thường xuyên (Thông tư số 22/2021/TT-BGDĐT), không quy đổi điểm, không lập hồ sơ minh chứng riêng.',
+  worksheetSampleAnswers: [
+    {
+      sampleAndConclusion: 'Mẫu 1\n❌ Lừa đảo',
+      recognizeSigns:
+        '- Thu nhập cao bất hợp lí, việc nhẹ.\n- Đòi ảnh CCCD, số tài khoản.\n- Tạo khan hiếm: “chỉ 10 bạn hôm nay”.',
+      considerTacticsAndVerify:
+        'Đánh vào lòng tham và áp lực thời gian. Nguy cơ: bị dùng giấy tờ, tài khoản để nhận tiền lừa đảo; cho mượn, mua bán tài khoản ngân hàng có thể bị xử lí theo pháp luật. Kiểm chứng: tra cứu pháp nhân, hỏi người lớn.',
+      safeActionSequence:
+        'Không gửi thông tin → chụp màn hình lưu bằng chứng → chặn, báo cáo tài khoản → báo cha mẹ/GVCN.',
+      adviceForRelatives:
+        '“Việc làm thật không bao giờ đòi ảnh CCCD và số tài khoản qua tin nhắn.”',
+    },
+    {
+      sampleAndConclusion: 'Mẫu 2\n❌ Lừa đảo',
+      recognizeSigns:
+        '- Giả danh “Phòng Đào tạo”.\n- Mã QR lạ; đòi mã OTP.\n- Hạn chót gấp “trước 17h”.',
+      considerTacticsAndVerify:
+        'Giả danh tổ chức tin cậy, đánh vào lòng tham. Nguy cơ: mất tiền trong tài khoản. Kiểm chứng: hỏi trực tiếp GVCN, xem thông báo trên kênh chính thức của trường.',
+      safeActionSequence:
+        'Không quét mã, không nhập OTP → lưu bằng chứng → báo cáo tin nhắn rác → báo GVCN để nhà trường cảnh báo chung.',
+      adviceForRelatives:
+        '“Không ai được hỏi mã OTP của con, kể cả thầy cô hay ngân hàng.”',
+    },
+    {
+      sampleAndConclusion: 'Mẫu 3\n❌ Lừa đảo',
+      recognizeSigns:
+        '- Nhờ chuyển tiền gấp.\n- Tài khoản nhận mang tên người khác.\n- Né tránh gọi điện.',
+      considerTacticsAndVerify:
+        'Tài khoản người quen đã bị chiếm; khai thác lòng tin và sự khẩn cấp. Kiểm chứng: gọi điện thoại trực tiếp hoặc gặp mặt bạn.',
+      safeActionSequence:
+        'Không chuyển tiền, không trả lời thêm → lưu bằng chứng → báo cáo tài khoản trên nền tảng → báo cho bạn biết tài khoản bị chiếm để khôi phục, cảnh báo nhóm bạn chung.',
+      adviceForRelatives:
+        '“Ai nhắn mượn tiền, hãy gọi điện nghe giọng trước khi chuyển.”',
+    },
+    {
+      sampleAndConclusion: 'Mẫu 4\n❌ Lừa đảo',
+      recognizeSigns:
+        '- Quà miễn phí hấp dẫn.\n- Đường liên kết rút gọn.\n- Đòi đăng nhập qua trang lạ.',
+      considerTacticsAndVerify:
+        'Đánh vào lòng tham; trang giả mạo đánh cắp mật khẩu. Kiểm chứng: chỉ nhận quà trong ứng dụng, trang chính thức của trò chơi.',
+      safeActionSequence:
+        'Không bấm link → lưu bằng chứng → báo cáo tin nhắn → nếu đã đăng nhập: đổi mật khẩu ngay, bật xác thực hai lớp, báo người lớn.',
+      adviceForRelatives:
+        '“Quà thật nằm trong game, không nằm ở đường link lạ.”',
+    },
+    {
+      sampleAndConclusion: 'Mẫu 5\n❌ Lừa đảo',
+      recognizeSigns:
+        '- Dọa xoá tài khoản trong 24h.\n- Tên miền không chính thức.\n- Đòi đăng nhập qua link.',
+      considerTacticsAndVerify:
+        'Đánh vào nỗi sợ; trang giả mạo đánh cắp tài khoản. Kiểm chứng: tự mở ứng dụng chính thức, xem mục thông báo/hỗ trợ.',
+      safeActionSequence:
+        'Không bấm link → lưu bằng chứng (chụp màn hình, giữ nguyên thư) → báo cáo thư lừa đảo → tự mở ứng dụng chính thức để kiểm tra.',
+      adviceForRelatives:
+        '“Bị dọa khoá tài khoản thì tự mở ứng dụng kiểm tra, đừng bấm link trong thư.”',
+    },
+    {
+      sampleAndConclusion: 'Mẫu 6\n✅ Hợp lệ',
+      recognizeSigns:
+        '- Hiển thị trong chính ứng dụng.\n- Không kèm link, không đòi thông tin.\n- Hướng dẫn tự vào Cài đặt.',
+      considerTacticsAndVerify:
+        'Đây là cảnh báo bảo mật thông thường. Nguy cơ thật (nếu không phải mình đăng nhập): tài khoản bị xâm nhập. Kiểm chứng: xem danh sách thiết bị đăng nhập trong ứng dụng.',
+      safeActionSequence:
+        'Nếu là mình: không cần làm gì. Nếu không phải mình: đổi mật khẩu, đăng xuất thiết bị lạ, bật xác thực hai lớp.',
+      adviceForRelatives:
+        '“Cảnh báo thật chỉ bảo mình tự vào cài đặt, không bắt bấm link hay gửi mã.”',
     },
   ],
 };
@@ -266,13 +516,17 @@ export const LessonPlanStudio: React.FC<Props> = ({
   onCreateTestFromLesson,
 }) => {
   const grades = Object.keys(CURRICULUM_DATA);
-  const [selectedGrade, setSelectedGrade] = useState<string>('Lớp 12');
+  const [selectedGrade, setSelectedGrade] = useState<string>('Lớp 10');
   const topicsForGrade = Object.keys(CURRICULUM_DATA[selectedGrade] || {});
-  const [selectedTopic, setSelectedTopic] = useState<string>(topicsForGrade[0] || '');
+  const [selectedTopic, setSelectedTopic] = useState<string>(
+    topicsForGrade.find((t) => t.toLowerCase().includes('mạng máy tính')) || topicsForGrade[0] || ''
+  );
   const lessonsForTopic = (CURRICULUM_DATA[selectedGrade]?.[selectedTopic] || []).filter(
     (l) => !l.toLowerCase().includes('tất cả các bài')
   );
-  const [selectedLesson, setSelectedLesson] = useState<string>(lessonsForTopic[0] || '');
+  const [selectedLesson, setSelectedLesson] = useState<string>(
+    lessonsForTopic.find((l) => l.toLowerCase().includes('bài 9')) || lessonsForTopic[0] || ''
+  );
   const [customLessonTitle, setCustomLessonTitle] = useState<string>('');
   const [periods, setPeriods] = useState<number>(2);
 
@@ -283,8 +537,9 @@ export const LessonPlanStudio: React.FC<Props> = ({
     currentUser?.fullName || 'Thầy Mai Thanh Vũ'
   );
 
-  // CV 3456 & CV 2422 checkboxes
+  // CV 3456, An toàn mạng (Phụ lục 6-7) & CV 2422 checkboxes
   const [selectedDomains3456, setSelectedDomains3456] = useState<string[]>(DIGITAL_DOMAINS_3456);
+  const [selectedAtmGroups, setSelectedAtmGroups] = useState<string[]>(CYBER_SECURITY_ATM_GROUPS);
   const [selectedAiModes2422, setSelectedAiModes2422] = useState<string[]>(AI_MODES_2422);
   const [additionalInstructions, setAdditionalInstructions] = useState<string>('');
 
@@ -300,6 +555,12 @@ export const LessonPlanStudio: React.FC<Props> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isExportingWord, setIsExportingWord] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Tra cứu tự động chỉ số Phụ lục 6 (NLS + ATM) cho bài học đang chọn
+  const currentAppendix6Mapping = findAppendix6CyberSecurityForLesson(
+    selectedGrade,
+    customLessonTitle.trim() || selectedLesson
+  );
 
   useEffect(() => {
     if (currentUser?.fullName) {
@@ -457,6 +718,12 @@ export const LessonPlanStudio: React.FC<Props> = ({
     );
   };
 
+  const toggleAtmGroup = (group: string) => {
+    setSelectedAtmGroups((prev) =>
+      prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group]
+    );
+  };
+
   const toggleAiMode2422 = (mode: string) => {
     setSelectedAiModes2422((prev) =>
       prev.includes(mode) ? prev.filter((m) => m !== mode) : [...prev, mode]
@@ -521,6 +788,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
         periods,
         textbookName: 'Kết nối tri thức với cuộc sống',
         selectedDigitalDomains3456: selectedDomains3456,
+        selectedCyberSecurityAtmGroups: selectedAtmGroups,
         selectedAiModes2422: selectedAiModes2422,
         additionalInstructions: additionalInstructions.trim() || undefined,
         fileBase64,
@@ -541,11 +809,11 @@ export const LessonPlanStudio: React.FC<Props> = ({
 
   const handleLoadSample = () => {
     const sample: LessonPlan5512 = {
-      ...SAMPLE_LESSON_PLAN_5512,
-      id: 'KHBD-5512-MAU',
-      schoolName: schoolName || SAMPLE_LESSON_PLAN_5512.schoolName,
-      departmentName: departmentName || SAMPLE_LESSON_PLAN_5512.departmentName,
-      teacherName: teacherName || SAMPLE_LESSON_PLAN_5512.teacherName,
+      ...SAMPLE_APPENDIX_7_BAI_9_PLAN,
+      id: 'KHBD-PL7-BAI9',
+      schoolName: schoolName || SAMPLE_APPENDIX_7_BAI_9_PLAN.schoolName,
+      departmentName: departmentName || SAMPLE_APPENDIX_7_BAI_9_PLAN.departmentName,
+      teacherName: teacherName || SAMPLE_APPENDIX_7_BAI_9_PLAN.teacherName,
       createdAt: new Date().toISOString(),
     };
     setLessonPlan(sample);
@@ -562,7 +830,10 @@ export const LessonPlanStudio: React.FC<Props> = ({
         .replace(/[^a-zA-Z0-9_\u00C0-\u1EF9\s-]/g, '')
         .trim()
         .replace(/\s+/g, '_');
-      FileSaver.saveAs(blob, `KHBD_5512_3456_2422_${lessonPlan.grade.replace(/\s+/g, '')}_${safeName}.docx`);
+      FileSaver.saveAs(
+        blob,
+        `KHBD_5512_NLS_ATM_${lessonPlan.grade.replace(/\s+/g, '')}_${safeName}.docx`
+      );
     } catch (e) {
       console.error('Export lesson plan docx error:', e);
       alert('Có lỗi xảy ra khi xuất file Word Kế hoạch bài dạy.');
@@ -594,7 +865,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                     Soạn Kế Hoạch Bài Dạy Tin Học
                   </h2>
                   <p className="text-[11px] text-teal-100 font-medium">
-                    Mẫu CV 5512 • Năng lực số CV 3456 • AI CV 2422
+                    Mẫu 5512 • NLS CV 3456 • An toàn mạng (Phụ lục 6-7) • AI CV 2422
                   </p>
                 </div>
               </div>
@@ -661,7 +932,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
             {/* 1. Đính kèm file SGK */}
             <div>
               <label className="block font-bold text-slate-800 mb-1.5 flex items-center justify-between">
-                <span>1. Nguồn dữ liệu Sách giáo khoa đính kèm:</span>
+                <span>1. Nguồn dữ liệu SGK & Phụ lục 6-7 đính kèm:</span>
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                   Tin học 10, 11, 12
                 </span>
@@ -671,9 +942,11 @@ export const LessonPlanStudio: React.FC<Props> = ({
               <div className="mb-2 p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-center gap-2 text-[11px] text-emerald-900">
                 <FileCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="font-bold truncate">Đã nạp sẵn: {builtInSgkFileName}</div>
+                  <div className="font-bold truncate">
+                    Đã nạp sẵn: {builtInSgkFileName} + Phụ lục 6 & 7 (NLS - ATM)
+                  </div>
                   <div className="text-[10px] text-emerald-700">
-                    Bộ SGK Tin học {selectedGrade} - Kết nối tri thức với cuộc sống
+                    Bộ SGK Tin học {selectedGrade} (Kết nối tri thức) & Khung An toàn mạng toàn diện
                   </div>
                 </div>
               </div>
@@ -744,10 +1017,10 @@ export const LessonPlanStudio: React.FC<Props> = ({
                   <div className="space-y-1">
                     <UploadCloud className="w-6 h-6 text-teal-600 mx-auto" />
                     <div className="font-bold text-slate-700">
-                      Đính kèm thêm file SGK (.pdf, .docx, .txt, ảnh trang SGK)
+                      Đính kèm thêm file SGK / Tài liệu bài dạy (.pdf, .docx, .txt, ảnh)
                     </div>
                     <div className="text-[10px] text-slate-500">
-                      Kéo thả hoặc nhấn để chọn file bài học SGK (hoặc dùng trực tiếp SGK tích hợp sẵn ở trên)
+                      Kéo thả hoặc nhấn để chọn file bài học SGK (hoặc dùng trực tiếp SGK & Phụ lục 6-7 tích hợp sẵn)
                     </div>
                   </div>
                 )}
@@ -803,6 +1076,38 @@ export const LessonPlanStudio: React.FC<Props> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Hộp tra cứu tự động Chỉ số Phụ lục 6 (NLS & An toàn mạng ATM) cho bài học đang chọn */}
+              <div className="p-2.5 rounded-xl bg-rose-50/80 border border-rose-200 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-bold text-rose-900 flex items-center gap-1 text-[11px]">
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span>Chỉ số Phụ lục 6 (NLS & An toàn mạng):</span>
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">
+                    Tiết PPCT: {currentAppendix6Mapping.ppctPeriods}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-700">
+                  <strong>Mã NLS:</strong>{' '}
+                  <span className="font-mono font-bold text-indigo-700">
+                    {currentAppendix6Mapping.nlsCodes.join(', ')}
+                  </span>
+                </div>
+                {currentAppendix6Mapping.atmGroups.length > 0 && (
+                  <div className="text-[11px] text-slate-700">
+                    <strong>Nhóm An toàn mạng:</strong>{' '}
+                    <span className="font-bold text-rose-700">
+                      {currentAppendix6Mapping.atmGroups.join(', ')} (Mức [{currentAppendix6Mapping.level || 'KK'}])
+                    </span>
+                  </div>
+                )}
+                {currentAppendix6Mapping.cyberSecurityRequirement && (
+                  <div className="text-[10px] text-rose-900 italic leading-snug pt-0.5 border-t border-rose-200/60">
+                    <strong>[Yêu cầu ATM toàn diện]:</strong> {currentAppendix6Mapping.cyberSecurityRequirement}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -870,12 +1175,35 @@ export const LessonPlanStudio: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* 4. Tích hợp Năng lực số theo Công văn 3456 */}
+            {/* 4. Tích hợp An toàn mạng toàn diện (ATM - Phụ lục 6 & Mẫu KHBD Phụ lục 7) */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-rose-900 flex items-center gap-1">
+                  <Lock className="w-3.5 h-3.5 text-rose-600" />
+                  <span>4. Tích hợp An toàn mạng toàn diện (Phụ lục 6 & 7):</span>
+                </span>
+              </div>
+              <div className="space-y-1 bg-rose-50/60 p-2.5 rounded-xl border border-rose-200/80 max-h-44 overflow-y-auto">
+                {CYBER_SECURITY_ATM_GROUPS.map((grp) => (
+                  <label key={grp} className="flex items-start gap-2 cursor-pointer text-[11px] text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={selectedAtmGroups.includes(grp)}
+                      onChange={() => toggleAtmGroup(grp)}
+                      className="mt-0.5 rounded text-rose-600 focus:ring-rose-500"
+                    />
+                    <span className="leading-snug">{grp}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* 5. Tích hợp Năng lực số theo Công văn 3456 */}
             <div className="space-y-1.5 pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-indigo-900 flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>4. Tích hợp Năng lực số (CV 3456/BGDĐT):</span>
+                  <span>5. Tích hợp Năng lực số (CV 3456/BGDĐT):</span>
                 </span>
               </div>
               <div className="space-y-1 bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-200/80">
@@ -893,12 +1221,12 @@ export const LessonPlanStudio: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* 5. Tích hợp AI theo Công văn 2422 */}
+            {/* 6. Tích hợp AI theo Công văn 2422 */}
             <div className="space-y-1.5 pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-amber-900 flex items-center gap-1">
                   <Cpu className="w-3.5 h-3.5 text-amber-600" />
-                  <span>5. Tích hợp Trí tuệ nhân tạo AI (CV 2422/BGDĐT):</span>
+                  <span>6. Tích hợp Trí tuệ nhân tạo AI (CV 2422/BGDĐT):</span>
                 </span>
               </div>
               <div className="space-y-1.5 bg-amber-50/70 p-2.5 rounded-xl border border-amber-200/80">
@@ -916,7 +1244,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* 6. Ghi chú bổ sung */}
+            {/* 7. Ghi chú bổ sung */}
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Ghi chú / Yêu cầu sư phạm bổ sung (tùy chọn):
@@ -925,7 +1253,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 rows={2}
                 value={additionalInstructions}
                 onChange={(e) => setAdditionalInstructions(e.target.value)}
-                placeholder="VD: Thiết kế hoạt động thực hành trên phòng máy, sử dụng trò chơi khởi động, phiếu học tập nhóm đôi..."
+                placeholder="VD: Thiết kế Phiếu học tập số 1 Nhận biết – Suy xét – Hành động, bộ thẻ tình huống giả định, bảng kiểm tự rà soát 5 câu..."
                 className="w-full p-2 rounded-xl border border-slate-300 text-xs focus:border-teal-500 focus:outline-none"
               />
             </div>
@@ -947,8 +1275,8 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 <Sparkles className="w-4 h-4 text-amber-300" />
                 <span>
                   {isLoading
-                    ? 'Đang soạn Kế hoạch bài dạy 5512...'
-                    : 'Soạn Kế hoạch bài dạy (Mẫu 5512 + CV 3456 + CV 2422)'}
+                    ? 'Đang soạn KHBD 5512 tích hợp NLS & An toàn mạng...'
+                    : 'Soạn KHBD (Mẫu 5512 + NLS 3456 + An toàn mạng + AI 2422)'}
                 </span>
               </button>
 
@@ -956,10 +1284,10 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 type="button"
                 onClick={handleLoadSample}
                 disabled={isLoading}
-                className="w-full py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs"
+                className="w-full py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs"
               >
-                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                <span>Xem ngay Mẫu KHBD 5512 chuẩn (Tích hợp CV 3456 & CV 2422)</span>
+                <BookOpen className="w-3.5 h-3.5 text-rose-600" />
+                <span>Xem ngay Mẫu KHBD Phụ lục 7 (Bài 9 Tin 10 – An toàn mạng ATM4)</span>
               </button>
             </div>
           </div>
@@ -974,10 +1302,10 @@ export const LessonPlanStudio: React.FC<Props> = ({
               <Sparkles className="w-7 h-7 text-teal-600" />
             </div>
             <h3 className="text-base font-bold text-slate-800">
-              AI đang biên soạn Kế hoạch bài dạy theo mẫu Công văn 5512...
+              AI đang biên soạn Kế hoạch bài dạy tích hợp Năng lực số & An toàn mạng toàn diện...
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-              Đang trích xuất nội dung từ SGK đính kèm ({attachedFile?.name || builtInSgkFileName}), thiết kế 4 chuỗi hoạt động dạy học (Mở đầu, Hình thành kiến thức, Luyện tập, Vận dụng), tích hợp Khung năng lực số (CV 3456) và ứng dụng AI có trách nhiệm (CV 2422).
+              Đang đối chiếu chỉ số <strong>Phụ lục 6 ({currentAppendix6Mapping.nlsCodes.join(', ')}; {currentAppendix6Mapping.atmGroups.join(', ') || 'ATM'})</strong> và mẫu <strong>Phụ lục 7</strong> để thiết kế tiến trình Nhận biết – Suy xét – Hành động, Rubric đánh giá 4 mức (Thông tư 22/2021) và Gợi ý đáp án Phiếu học tập số 1.
             </p>
           </div>
         )}
@@ -988,20 +1316,20 @@ export const LessonPlanStudio: React.FC<Props> = ({
               <BookOpen className="h-8 w-8" />
             </div>
             <h2 className="text-xl font-bold text-slate-900 mb-2">
-              Soạn Kế hoạch bài dạy Tin học 10, 11, 12 (Chuẩn Công văn 5512)
+              Soạn Kế hoạch bài dạy Tin học 10, 11, 12 (Tích hợp NLS & An toàn mạng Phụ lục 6-7)
             </h2>
             <p className="text-slate-500 max-w-xl text-xs sm:text-sm leading-relaxed">
-              Chọn bài học từ bộ SGK Tin học 10, 11, 12 hoặc đính kèm file SGK ở cột bên trái để tự động biên soạn Kế hoạch bài dạy chuẩn <strong>Phụ lục IV - Công văn 5512/BGDĐT-GDTrH</strong>, có bảng tích hợp <strong>Năng lực số theo Công văn 3456</strong> và <strong>Trí tuệ nhân tạo (AI) theo Công văn 2422</strong> của Bộ Giáo dục và Đào tạo.
+              Chọn bài học từ bộ SGK Tin học 10, 11, 12 ở cột bên trái để tự động biên soạn Kế hoạch bài dạy chuẩn <strong>Công văn 5512</strong> và <strong>Mẫu KHBD minh họa Phụ lục 7</strong>: tích hợp đầy đủ mã chỉ báo <strong>Năng lực số (CV 3456)</strong>, <strong>[Yêu cầu An toàn mạng toàn diện] (ATM1 – ATM8 theo Phụ lục 6)</strong>, <strong>AI (CV 2422)</strong>, <strong>Rubric 4 mức (Thông tư 22)</strong> và <strong>Bảng gợi ý đáp án Phiếu học tập số 1</strong>.
             </p>
 
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-2xl text-left">
-              <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200">
-                <div className="text-xs font-extrabold text-teal-800 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Chuẩn mẫu Công văn 5512</span>
+              <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200">
+                <div className="text-xs font-extrabold text-rose-800 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>An toàn mạng (Phụ lục 6-7)</span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1">
-                  Đầy đủ I. Mục tiêu, II. Thiết bị & học liệu, III. Tiến trình 4 hoạt động (Mục tiêu, Nội dung, Sản phẩm, 4 bước Tổ chức thực hiện).
+                  Tự động tra cứu đúng nhóm ATM1–ATM8, mức [B]/[KK], quy trình Nhận biết – Suy xét – Hành động và Phiếu học tập số 1.
                 </p>
               </div>
               <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
@@ -1010,16 +1338,16 @@ export const LessonPlanStudio: React.FC<Props> = ({
                   <span>Năng lực số (CV 3456)</span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1">
-                  Tích hợp mã chỉ báo năng lực số (NLS 1.1 – 6.2) thuộc 6 miền năng lực số cốt lõi gắn với từng hoạt động học tập.
+                  Gắn chính xác mã chỉ báo (4.1.NC1a, 4.1.NC1b, 2.6.NC1b, 3.4.NC1a...) vào mục tiêu và từng hoạt động dạy học.
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200">
-                <div className="text-xs font-extrabold text-amber-800 flex items-center gap-1.5">
-                  <Cpu className="w-3.5 h-3.5" />
-                  <span>Tích hợp AI (CV 2422)</span>
+              <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200">
+                <div className="text-xs font-extrabold text-teal-800 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Rubric & Đáp án Phiếu HT</span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1">
-                  Hướng dẫn GV & HS khai thác AI có trách nhiệm, kỹ năng đặt câu lệnh Prompt, kiểm chứng với SGK và bảo mật dữ liệu.
+                  Đầy đủ mục IV. Rubric 4 mức (Tốt, Khá, Đạt, Chưa đạt theo TT 22/2021) và mục V. Gợi ý đáp án Phiếu học tập số 1.
                 </p>
               </div>
             </div>
@@ -1029,7 +1357,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
               onClick={handleLoadSample}
               className="mt-6 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-sm transition"
             >
-              <span>Xem mẫu Kế hoạch bài dạy 5512 (Tin học 12 - Bài 1)</span>
+              <span>Xem Mẫu KHBD Minh họa Phụ lục 7 (Bài 9: An toàn trên không gian mạng - Tin 10)</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -1057,7 +1385,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                   className="px-3.5 py-2 bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isExportingWord ? 'Đang xuất Word...' : 'Tải Word (.docx chuẩn 5512)'}</span>
+                  <span>{isExportingWord ? 'Đang xuất Word...' : 'Tải Word (.docx chuẩn Phụ lục 7)'}</span>
                 </button>
 
                 <button
@@ -1098,7 +1426,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Printable Lesson Plan Document (Phụ lục IV - Công văn 5512) */}
+            {/* Printable Lesson Plan Document (Chuẩn Phụ lục 7 & Công văn 5512) */}
             <div
               id="print-area"
               className="bg-white rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-10 text-slate-900 space-y-6 leading-relaxed"
@@ -1119,29 +1447,37 @@ export const LessonPlanStudio: React.FC<Props> = ({
               <div className="text-center space-y-1.5">
                 <div className="inline-flex flex-wrap items-center justify-center gap-1.5 mb-2 print:hidden">
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
-                    Mẫu Phụ lục IV - Công văn 5512/BGDĐT-GDTrH
+                    Mẫu Công văn 5512 & Phụ lục 7
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                    Tích hợp Năng lực số CV 3456/BGDĐT-GDTrH
+                    Năng lực số CV 3456
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                    An toàn mạng toàn diện (Phụ lục 6)
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                    Tích hợp AI CV 2422/BGDĐT-GDTrH
+                    Tích hợp AI CV 2422
                   </span>
                 </div>
 
                 <h1 className="text-lg sm:text-xl font-black uppercase text-slate-900">
-                  TÊN BÀI DẠY: {lessonPlan.lessonTitle}
+                  {lessonPlan.lessonTitle}
                 </h1>
-                <p className="text-sm font-bold text-slate-800">
-                  Môn học/Hoạt động giáo dục: {lessonPlan.subject}; Lớp: {lessonPlan.grade}
+
+                {lessonPlan.integrationSubtitle && (
+                  <p className="text-xs sm:text-sm font-bold italic text-rose-800 max-w-2xl mx-auto">
+                    {lessonPlan.integrationSubtitle}
+                  </p>
+                )}
+
+                <p className="text-xs sm:text-sm font-bold text-slate-800">
+                  Môn học: {lessonPlan.subject} | Lớp: {lessonPlan.grade.replace('Lớp ', '')} (SGK{' '}
+                  {lessonPlan.textbookName}) | Thời lượng thực hiện:{' '}
+                  {lessonPlan.ppctInfo || `0${lessonPlan.periods} tiết (theo PPCT – Phụ lục 6)`}
                 </p>
-                <p className="text-xs sm:text-sm italic text-slate-600">
-                  {lessonPlan.topic} — Bộ SGK: {lessonPlan.textbookName}
-                  {lessonPlan.sourceFileName ? ` (Nguồn SGK: ${lessonPlan.sourceFileName})` : ''}
-                </p>
-                <p className="text-sm font-bold italic text-teal-800 flex items-center justify-center gap-1">
-                  <Clock className="w-4 h-4 print:hidden" />
-                  <span>Thời gian thực hiện: ({lessonPlan.periods} tiết)</span>
+                <p className="text-xs italic text-slate-600">
+                  {lessonPlan.topic}
+                  {lessonPlan.sourceFileName ? ` • Nguồn học liệu: ${lessonPlan.sourceFileName}` : ''}
                 </p>
               </div>
 
@@ -1153,22 +1489,99 @@ export const LessonPlanStudio: React.FC<Props> = ({
 
                 {/* 1. Về kiến thức */}
                 <div className="space-y-1.5">
-                  <h3 className="text-sm font-bold text-slate-900">1. Về kiến thức:</h3>
+                  <h3 className="text-sm font-bold text-slate-900">1. Về kiến thức</h3>
                   <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
                     {(lessonPlan.objectives?.knowledge || []).map((k, idx) => (
-                      <li key={idx} className="text-justify leading-relaxed">{k}</li>
+                      <li key={idx} className="text-justify leading-relaxed">
+                        {k}
+                      </li>
                     ))}
                   </ul>
                 </div>
 
                 {/* 2. Về năng lực */}
-                <div className="space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900">2. Về năng lực:</h3>
+                <div className="space-y-3.5">
+                  <h3 className="text-sm font-bold text-slate-900">2. Về năng lực</h3>
 
-                  {/* a) Năng lực chung */}
+                  {/* a) Năng lực Tin học */}
                   <div className="pl-2 space-y-1">
-                    <div className="text-xs sm:text-sm font-bold italic text-slate-800">
-                      a) Năng lực chung:
+                    <div className="text-xs sm:text-sm font-bold text-slate-900">
+                      a) Năng lực Tin học:
+                    </div>
+                    <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
+                      {(lessonPlan.objectives?.informaticsCompetencies || []).map((inf, idx) => (
+                        <li key={idx} className="text-justify leading-relaxed">
+                          {inf.code && inf.name ? (
+                            <>
+                              <strong>
+                                [{inf.code}] {inf.name}:
+                              </strong>{' '}
+                              {inf.description}
+                            </>
+                          ) : (
+                            inf.description
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* b) Năng lực số (CV 3456 & Phụ lục 6-7) */}
+                  <div className="pl-2 space-y-2">
+                    <div className="text-xs sm:text-sm font-bold text-indigo-950 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-indigo-600 print:hidden" />
+                      <span>b) Năng lực số (Theo Công văn 3456/BGDĐT-GDTrH & Phụ lục 6):</span>
+                    </div>
+                    <ul className="list-none pl-4 space-y-1.5 text-xs sm:text-sm text-justify">
+                      {(lessonPlan.objectives?.digitalCompetencies3456 || []).map((nls, idx) => (
+                        <li key={idx} className="text-justify leading-relaxed">
+                          - <strong className="font-mono text-indigo-800">{nls.code}</strong> –{' '}
+                          {nls.indicator}{' '}
+                          <span className="italic text-slate-700">({nls.applicationInLesson})</span>.
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* c) [Yêu cầu An toàn mạng toàn diện] (Nhóm ATM... - mức [B]/[KK]) */}
+                  {(lessonPlan.objectives?.cyberSecurityCompetenciesAtm || []).length > 0 && (
+                    <div className="pl-2 space-y-2">
+                      {(lessonPlan.objectives?.cyberSecurityCompetenciesAtm || []).map(
+                        (atm, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5"
+                          >
+                            <div className="text-xs sm:text-sm text-rose-950">
+                              c) <strong className="italic">[Yêu cầu An toàn mạng toàn diện]</strong>{' '}
+                              <span className="font-semibold">
+                                ({atm.atmGroup || 'Nhóm ATM4'} – mức {atm.level || '[B]'}):
+                              </span>
+                            </div>
+                            <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify text-slate-900">
+                              <li className="text-justify leading-relaxed">{atm.requirement}</li>
+                              {atm.processAndSkills && (
+                                <li className="text-justify leading-relaxed">
+                                  <strong>Quy trình & Kĩ năng vận dụng:</strong>{' '}
+                                  {atm.processAndSkills}
+                                </li>
+                              )}
+                              {atm.expectedProduct && (
+                                <li className="text-justify leading-relaxed">
+                                  <strong>Sản phẩm học tập tích hợp:</strong> {atm.expectedProduct}
+                                </li>
+                              )}
+                            </ul>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
+
+                  {/* d) Năng lực chung */}
+                  <div className="pl-2 space-y-1">
+                    <div className="text-xs sm:text-sm font-bold text-slate-900">
+                      d) Năng lực chung:
                     </div>
                     <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
                       {(lessonPlan.objectives?.generalCompetencies || []).map((g, idx) => (
@@ -1179,117 +1592,60 @@ export const LessonPlanStudio: React.FC<Props> = ({
                     </ul>
                   </div>
 
-                  {/* b) Năng lực tin học đặc thù */}
-                  <div className="pl-2 space-y-1">
-                    <div className="text-xs sm:text-sm font-bold italic text-slate-800">
-                      b) Năng lực Tin học đặc thù (Chương trình GDPT 2018):
-                    </div>
-                    <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
-                      {(lessonPlan.objectives?.informaticsCompetencies || []).map((inf, idx) => (
-                        <li key={idx} className="text-justify leading-relaxed">
-                          <strong>
-                            [{inf.code}] {inf.name}:
-                          </strong>{' '}
-                          {inf.description}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {/* c) Tích hợp Năng lực số theo Công văn 3456/BGDĐT-GDTrH */}
-                  <div className="pl-2 space-y-2">
-                    <div className="text-xs sm:text-sm font-bold italic text-indigo-900 flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-indigo-600 print:hidden" />
-                      <span>
-                        c) Tích hợp Năng lực số cho học sinh theo Công văn 3456/BGDĐT-GDTrH:
-                      </span>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse border border-slate-300 text-xs">
-                        <thead>
-                          <tr className="bg-indigo-50 text-indigo-950">
-                            <th className="border border-slate-300 p-2 text-center w-24">Mã NLS</th>
-                            <th className="border border-slate-300 p-2 text-left w-1/4">
-                              Miền năng lực số (CV 3456)
-                            </th>
-                            <th className="border border-slate-300 p-2 text-left">
-                              Chỉ báo biểu hiện cần đạt
-                            </th>
-                            <th className="border border-slate-300 p-2 text-left">
-                              Địa chỉ & Cách thức tổ chức trong bài dạy
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(lessonPlan.objectives?.digitalCompetencies3456 || []).map((nls, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50">
-                              <td className="border border-slate-300 p-2 text-center font-mono font-bold text-indigo-700 align-top">
-                                {nls.code}
-                              </td>
-                              <td className="border border-slate-300 p-2 font-semibold text-justify align-top leading-relaxed">
-                                {nls.domain}
-                              </td>
-                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">{nls.indicator}</td>
-                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
-                                {nls.applicationInLesson}
-                              </td>
+                  {/* e) Tích hợp AI theo Công văn 2422/BGDĐT-GDTrH */}
+                  {(lessonPlan.objectives?.aiCompetencies2422 || []).length > 0 && (
+                    <div className="pl-2 space-y-2">
+                      <div className="text-xs sm:text-sm font-bold italic text-amber-900 flex items-center gap-1.5">
+                        <Cpu className="w-4 h-4 text-amber-600 print:hidden" />
+                        <span>
+                          e) Tích hợp Trí tuệ nhân tạo (AI) theo Công văn 2422/BGDĐT-GDTrH:
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse border border-slate-300 text-xs">
+                          <thead>
+                            <tr className="bg-amber-50 text-amber-950">
+                              <th className="border border-slate-300 p-2 text-center w-1/4">
+                                Mạch năng lực AI (CV 2422)
+                              </th>
+                              <th className="border border-slate-300 p-2 text-center w-1/4">
+                                Mục tiêu phát triển cho HS
+                              </th>
+                              <th className="border border-slate-300 p-2 text-center w-1/4">
+                                Công cụ & Phương pháp khai thác AI
+                              </th>
+                              <th className="border border-slate-300 p-2 text-center w-1/4">
+                                Đạo đức AI, Kiểm chứng & An toàn số
+                              </th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {(lessonPlan.objectives?.aiCompetencies2422 || []).map((ai, idx) => (
+                              <tr key={idx} className="hover:bg-slate-50">
+                                <td className="border border-slate-300 p-2 font-bold text-amber-900 text-justify align-top leading-relaxed">
+                                  {ai.competencyArea}
+                                </td>
+                                <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
+                                  {ai.learningObjective}
+                                </td>
+                                <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
+                                  {ai.aiToolAndMethod}
+                                </td>
+                                <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
+                                  {ai.ethicalAndSafetyNote}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
-                  </div>
-
-                  {/* d) Tích hợp AI theo Công văn 2422/BGDĐT-GDTrH */}
-                  <div className="pl-2 space-y-2">
-                    <div className="text-xs sm:text-sm font-bold italic text-amber-900 flex items-center gap-1.5">
-                      <Cpu className="w-4 h-4 text-amber-600 print:hidden" />
-                      <span>
-                        d) Tích hợp Trí tuệ nhân tạo (AI) theo Công văn 2422/BGDĐT-GDTrH:
-                      </span>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse border border-slate-300 text-xs">
-                        <thead>
-                          <tr className="bg-amber-50 text-amber-950">
-                            <th className="border border-slate-300 p-2 text-center w-1/4">
-                              Mạch năng lực AI (CV 2422)
-                            </th>
-                            <th className="border border-slate-300 p-2 text-center w-1/4">
-                              Mục tiêu phát triển cho HS
-                            </th>
-                            <th className="border border-slate-300 p-2 text-center w-1/4">
-                              Công cụ & Phương pháp khai thác AI
-                            </th>
-                            <th className="border border-slate-300 p-2 text-center w-1/4">
-                              Đạo đức AI, Kiểm chứng & An toàn số
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(lessonPlan.objectives?.aiCompetencies2422 || []).map((ai, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50">
-                              <td className="border border-slate-300 p-2 font-bold text-amber-900 text-justify align-top leading-relaxed">
-                                {ai.competencyArea}
-                              </td>
-                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
-                                {ai.learningObjective}
-                              </td>
-                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">{ai.aiToolAndMethod}</td>
-                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
-                                {ai.ethicalAndSafetyNote}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* 3. Về phẩm chất */}
                 <div className="space-y-1.5">
-                  <h3 className="text-sm font-bold text-slate-900">3. Về phẩm chất:</h3>
+                  <h3 className="text-sm font-bold text-slate-900">3. Về phẩm chất</h3>
                   <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
                     {(lessonPlan.objectives?.qualities || []).map((q, idx) => (
                       <li key={idx} className="text-justify leading-relaxed">
@@ -1298,6 +1654,16 @@ export const LessonPlanStudio: React.FC<Props> = ({
                     ))}
                   </ul>
                 </div>
+
+                {/* 4. Mục tiêu tích hợp (Chuẩn mẫu KHBD Phụ lục 7) */}
+                {lessonPlan.objectives?.integratedObjective && (
+                  <div className="space-y-1.5 pt-1">
+                    <h3 className="text-sm font-bold text-slate-900">4. Mục tiêu tích hợp</h3>
+                    <p className="text-xs sm:text-sm text-justify leading-relaxed pl-2">
+                      {lessonPlan.objectives.integratedObjective}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* II. THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU */}
@@ -1307,19 +1673,27 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <h3 className="font-bold text-slate-900 mb-1.5">1. Đối với giáo viên:</h3>
+                    <h3 className="font-bold text-slate-900 mb-1.5">1. Giáo viên:</h3>
                     <ul className="list-disc pl-5 space-y-1 text-justify">
-                      {(lessonPlan.equipmentAndMaterials?.teacherPreparation || []).map((item, idx) => (
-                        <li key={idx} className="text-justify leading-relaxed">{item}</li>
-                      ))}
+                      {(lessonPlan.equipmentAndMaterials?.teacherPreparation || []).map(
+                        (item, idx) => (
+                          <li key={idx} className="text-justify leading-relaxed">
+                            {item}
+                          </li>
+                        )
+                      )}
                     </ul>
                   </div>
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <h3 className="font-bold text-slate-900 mb-1.5">2. Đối với học sinh:</h3>
+                    <h3 className="font-bold text-slate-900 mb-1.5">2. Học sinh:</h3>
                     <ul className="list-disc pl-5 space-y-1 text-justify">
-                      {(lessonPlan.equipmentAndMaterials?.studentPreparation || []).map((item, idx) => (
-                        <li key={idx} className="text-justify leading-relaxed">{item}</li>
-                      ))}
+                      {(lessonPlan.equipmentAndMaterials?.studentPreparation || []).map(
+                        (item, idx) => (
+                          <li key={idx} className="text-justify leading-relaxed">
+                            {item}
+                          </li>
+                        )
+                      )}
                     </ul>
                   </div>
                 </div>
@@ -1328,7 +1702,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
               {/* III. TIẾN TRÌNH DẠY HỌC */}
               <div className="space-y-5">
                 <h2 className="text-base sm:text-lg font-black uppercase text-teal-900 border-b-2 border-teal-600 pb-1">
-                  III. TIẾN TRÌNH DẠY HỌC (THEO MẪU CÔNG VĂN 5512/BGDĐT-GDTrH)
+                  III. TIẾN TRÌNH DẠY HỌC
                 </h2>
 
                 {(lessonPlan.activities || []).map((act, idx) => (
@@ -1338,20 +1712,35 @@ export const LessonPlanStudio: React.FC<Props> = ({
                   >
                     <div className="bg-slate-100 px-4 py-2.5 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm sm:text-base font-black text-slate-900">
-                        {act.title}
+                        {act.title} ({act.durationMinutes || 15} phút)
                       </h3>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-800 border border-teal-200">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-800 border border-teal-200 print:hidden">
                         Thời lượng: {act.durationMinutes || 15} phút
                       </span>
                     </div>
 
                     <div className="p-4 space-y-2.5 text-xs sm:text-sm">
+                      {act.psychologicalSafetyNote && (
+                        <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 italic text-slate-800 text-justify leading-relaxed">
+                          <strong>Lưu ý an toàn tâm lí: </strong>
+                          {act.psychologicalSafetyNote}
+                        </div>
+                      )}
+
                       <div className="text-justify leading-relaxed">
                         <strong className="text-slate-900">a) Mục tiêu: </strong>
                         <span className="whitespace-pre-line">{act.objective}</span>
                       </div>
+
+                      {act.integrationCode && (
+                        <div className="text-justify leading-relaxed text-red-700 font-semibold">
+                          <strong>Mã chỉ báo tích hợp: </strong>
+                          <span>{act.integrationCode}</span>
+                        </div>
+                      )}
+
                       <div className="text-justify leading-relaxed">
-                        <strong className="text-slate-900">b) Nội dung (Bám sát SGK đính kèm): </strong>
+                        <strong className="text-slate-900">b) Nội dung: </strong>
                         <span className="whitespace-pre-line">{act.content}</span>
                       </div>
                       <div className="text-justify leading-relaxed">
@@ -1361,7 +1750,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
 
                       <div className="pt-1">
                         <strong className="text-slate-900 block mb-2">
-                          d) Tổ chức thực hiện (4 bước theo Công văn 5512):
+                          d) Tổ chức thực hiện:
                         </strong>
 
                         <div className="overflow-x-auto">
@@ -1372,7 +1761,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                   HOẠT ĐỘNG CỦA GIÁO VIÊN VÀ HỌC SINH (4 BƯỚC CV 5512)
                                 </th>
                                 <th className="border border-slate-300 p-2.5 text-center w-5/12">
-                                  SẢN PHẨM CẦN ĐẠT & TÍCH HỢP NLS (CV 3456) / AI (CV 2422)
+                                  SẢN PHẨM CẦN ĐẠT & TÍCH HỢP NLS (CV 3456) / AN TOÀN MẠNG (ATM) / AI
                                 </th>
                               </tr>
                             </thead>
@@ -1381,7 +1770,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                 <td className="border border-slate-300 p-3 space-y-2.5 align-top text-justify leading-relaxed">
                                   <div>
                                     <div className="font-bold text-teal-900">
-                                      * Bước 1: Chuyển giao nhiệm vụ:
+                                      - Bước 1 - Chuyển giao nhiệm vụ:
                                     </div>
                                     <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step1TransferTask}
@@ -1389,7 +1778,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                   </div>
                                   <div>
                                     <div className="font-bold text-teal-900">
-                                      * Bước 2: Thực hiện nhiệm vụ:
+                                      - Bước 2 - Thực hiện nhiệm vụ:
                                     </div>
                                     <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step2PerformTask}
@@ -1397,7 +1786,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                   </div>
                                   <div>
                                     <div className="font-bold text-teal-900">
-                                      * Bước 3: Báo cáo, thảo luận:
+                                      - Bước 3 - Báo cáo, thảo luận:
                                     </div>
                                     <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step3ReportDiscuss}
@@ -1405,35 +1794,49 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                   </div>
                                   <div>
                                     <div className="font-bold text-teal-900">
-                                      * Bước 4: Kết luận, nhận định:
+                                      - Bước 4 - Kết luận, nhận định (lấy minh chứng):
                                     </div>
                                     <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step4ConcludeJudge}
                                     </p>
                                   </div>
                                 </td>
-                                <td className="border border-slate-300 p-3 space-y-3 align-top bg-slate-50/50 text-justify leading-relaxed">
+                                <td className="border border-slate-300 p-3 space-y-2.5 align-top bg-slate-50/50 text-justify leading-relaxed">
                                   <div>
                                     <div className="font-bold text-slate-900">
-                                      1. Nội dung / Sản phẩm cốt lõi:
+                                      1. Sản phẩm học tập:
                                     </div>
-                                    <p className="whitespace-pre-line mt-0.5 text-justify">{act.product}</p>
+                                    <p className="whitespace-pre-line mt-0.5 text-justify">
+                                      {act.product}
+                                    </p>
                                   </div>
 
                                   <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
                                     <div className="font-bold text-indigo-900 flex items-center gap-1">
                                       <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                      <span>2. Tích hợp Năng lực số (CV 3456):</span>
+                                      <span>2. Chỉ báo Năng lực số (CV 3456):</span>
                                     </div>
                                     <p className="whitespace-pre-line mt-1 text-indigo-950 text-justify">
                                       {act.digitalCompetencyIntegration3456}
                                     </p>
                                   </div>
 
+                                  {act.cyberSecurityIntegrationAtm && (
+                                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200">
+                                      <div className="font-bold text-rose-900 flex items-center gap-1">
+                                        <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                        <span>3. Tích hợp An toàn mạng toàn diện (ATM):</span>
+                                      </div>
+                                      <p className="whitespace-pre-line mt-1 text-rose-950 text-justify">
+                                        {act.cyberSecurityIntegrationAtm}
+                                      </p>
+                                    </div>
+                                  )}
+
                                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
                                     <div className="font-bold text-amber-900 flex items-center gap-1">
                                       <Cpu className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                      <span>3. Tích hợp AI có trách nhiệm (CV 2422):</span>
+                                      <span>4. Tích hợp AI có trách nhiệm (CV 2422):</span>
                                     </div>
                                     <p className="whitespace-pre-line mt-1 text-amber-950 text-justify">
                                       {act.aiIntegration2422}
@@ -1450,28 +1853,34 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 ))}
               </div>
 
-              {/* IV. BẢNG RUBRIC ĐÁNH GIÁ */}
+              {/* IV. CÔNG CỤ ĐÁNH GIÁ HOẠT ĐỘNG TÍCH HỢP NLS - ATM (4 Mức theo Thông tư 22/2021/TT-BGDĐT) */}
               {Array.isArray(lessonPlan.assessmentRubric) &&
                 lessonPlan.assessmentRubric.length > 0 && (
                   <div className="space-y-3">
                     <h2 className="text-base sm:text-lg font-black uppercase text-teal-900 border-b-2 border-teal-600 pb-1">
-                      IV. HỒ SƠ ĐÁNH GIÁ & RUBRIC (ĐÁNH GIÁ YCCĐ, NĂNG LỰC SỐ CV 3456 & AI CV 2422)
+                      IV. CÔNG CỤ ĐÁNH GIÁ HOẠT ĐỘNG TÍCH HỢP NLS - ATM
                     </h2>
+                    <p className="text-xs sm:text-sm italic text-slate-700 text-justify">
+                      Rubric đánh giá Phiếu học tập số 1 “Phân tích Nhận biết – Suy xét – Hành động” và sản phẩm tích hợp (mức đánh giá theo Thông tư 22/2021/TT-BGDĐT):
+                    </p>
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse border border-slate-300 text-xs">
                         <thead>
-                          <tr className="bg-teal-50 text-teal-950">
-                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
-                              Tiêu chí đánh giá
+                          <tr className="bg-sky-100/80 text-slate-900">
+                            <th className="border border-slate-300 p-2.5 text-center w-1/5">
+                              Tiêu chí (chỉ báo)
                             </th>
-                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
-                              Mức Tốt (8.0 – 10 điểm)
+                            <th className="border border-slate-300 p-2.5 text-center w-1/5">
+                              Tốt
                             </th>
-                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
-                              Mức Đạt (5.0 – 7.9 điểm)
+                            <th className="border border-slate-300 p-2.5 text-center w-1/5">
+                              Khá
                             </th>
-                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
-                              Cần cố gắng (&lt; 5.0 điểm)
+                            <th className="border border-slate-300 p-2.5 text-center w-1/5">
+                              Đạt
+                            </th>
+                            <th className="border border-slate-300 p-2.5 text-center w-1/5">
+                              Chưa đạt
                             </th>
                           </tr>
                         </thead>
@@ -1481,9 +1890,83 @@ export const LessonPlanStudio: React.FC<Props> = ({
                               <td className="border border-slate-300 p-2.5 font-bold text-justify align-top leading-relaxed">
                                 {r.criteria}
                               </td>
-                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">{r.levelGood}</td>
-                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">{r.levelPass}</td>
-                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">{r.levelNeedEffort}</td>
+                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">
+                                {r.levelGood}
+                              </td>
+                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">
+                                {r.levelFair ||
+                                  'Thực hiện đúng yêu cầu cơ bản, còn thiếu một bước hoặc chi tiết nhỏ.'}
+                              </td>
+                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">
+                                {r.levelPass}
+                              </td>
+                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">
+                                {r.levelNeedEffort}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {lessonPlan.rubricConclusionRule && (
+                      <p className="text-xs sm:text-sm italic text-slate-800 text-justify leading-relaxed pt-1">
+                        <strong>Quy ước kết luận: </strong>
+                        {lessonPlan.rubricConclusionRule}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+              {/* V. GHI CHÚ CHO GIÁO VIÊN: GỢI Ý ĐÁP ÁN PHIẾU HỌC TẬP SỐ 1 */}
+              {Array.isArray(lessonPlan.worksheetSampleAnswers) &&
+                lessonPlan.worksheetSampleAnswers.length > 0 && (
+                  <div className="space-y-3">
+                    <h2 className="text-base sm:text-lg font-black uppercase text-teal-900 border-b-2 border-teal-600 pb-1">
+                      V. GHI CHÚ CHO GIÁO VIÊN: GỢI Ý ĐÁP ÁN PHIẾU HỌC TẬP SỐ 1
+                    </h2>
+                    <p className="text-xs sm:text-sm italic text-slate-700 text-justify">
+                      Gợi ý đáp án (tổng hợp kết quả các nhóm) để GV đối chiếu khi nhận xét:
+                    </p>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse border border-slate-300 text-xs">
+                        <thead>
+                          <tr className="bg-sky-100/80 text-slate-900">
+                            <th className="border border-slate-300 p-2.5 text-center w-[14%]">
+                              Mẫu / Kết luận
+                            </th>
+                            <th className="border border-slate-300 p-2.5 text-center w-[20%]">
+                              NHẬN BIẾT – Dấu hiệu bất thường
+                            </th>
+                            <th className="border border-slate-300 p-2.5 text-center w-[25%]">
+                              SUY XÉT – Thủ đoạn, nguy cơ, cách kiểm chứng
+                            </th>
+                            <th className="border border-slate-300 p-2.5 text-center w-[23%]">
+                              HÀNH ĐỘNG – Hành động an toàn (theo thứ tự)
+                            </th>
+                            <th className="border border-slate-300 p-2.5 text-center w-[18%]">
+                              Lời khuyên gửi người thân
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {lessonPlan.worksheetSampleAnswers.map((w, idx) => (
+                            <tr key={idx} className="hover:bg-slate-50">
+                              <td className="border border-slate-300 p-2.5 font-bold whitespace-pre-line align-top leading-relaxed">
+                                {w.sampleAndConclusion}
+                              </td>
+                              <td className="border border-slate-300 p-2.5 whitespace-pre-line text-justify align-top leading-relaxed">
+                                {w.recognizeSigns}
+                              </td>
+                              <td className="border border-slate-300 p-2.5 whitespace-pre-line text-justify align-top leading-relaxed">
+                                {w.considerTacticsAndVerify}
+                              </td>
+                              <td className="border border-slate-300 p-2.5 whitespace-pre-line text-justify align-top leading-relaxed">
+                                {w.safeActionSequence}
+                              </td>
+                              <td className="border border-slate-300 p-2.5 italic whitespace-pre-line text-justify align-top leading-relaxed">
+                                {w.adviceForRelatives}
+                              </td>
                             </tr>
                           ))}
                         </tbody>

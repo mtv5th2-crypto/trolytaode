@@ -32,6 +32,10 @@ import {
   detectCorrectOptionLetter
 } from './utils/examShuffle.ts';
 import { extractDocxTextWithAnnotations } from './utils/docxParser.ts';
+import {
+  findAppendix6CyberSecurityForLesson,
+  ATM_GROUP_DESCRIPTIONS,
+} from './utils/cyberSecurityAppendix6.ts';
 
 // Extract CLI arguments (e.g. tsx server.ts --port 3000 --host 0.0.0.0)
 const cliArgs = process.argv.slice(2);
@@ -1671,6 +1675,13 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
       const textbookName = (options.textbookName || 'Kết nối tri thức với cuộc sống').trim();
 
       const textbookRef = getLessonTextbookReference(grade, topic, lessonTitle);
+      const appendix6Mapping = findAppendix6CyberSecurityForLesson(grade, lessonTitle);
+      const atmGroupLabels =
+        appendix6Mapping.atmGroups.length > 0
+          ? appendix6Mapping.atmGroups
+              .map((g) => `${g} (${ATM_GROUP_DESCRIPTIONS[g] || g})`)
+              .join('; ')
+          : 'Tích hợp lồng ghép an toàn thông tin, bảo vệ dữ liệu cá nhân và kiểm chứng độ tin cậy theo Phụ lục 6';
 
       // Process attached SGK file if provided (.docx, .pdf, .txt, or image)
       let extractedSgkText = '';
@@ -1716,11 +1727,19 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
         properties: {
           lessonTitle: {
             type: Type.STRING,
-            description: 'Tên bài dạy chính xác theo SGK đính kèm (ví dụ: Bài 1: Thông tin và xử lí thông tin).',
+            description: 'Tên bài dạy chính xác theo SGK đính kèm (ví dụ: BÀI 9: AN TOÀN TRÊN KHÔNG GIAN MẠNG).',
           },
           topic: {
             type: Type.STRING,
-            description: 'Tên chủ đề theo SGK Tin học (ví dụ: Chủ đề 1: Máy tính và xã hội tri thức).',
+            description: 'Tên chủ đề theo SGK Tin học (ví dụ: Chủ đề 2: Mạng máy tính và Internet).',
+          },
+          integrationSubtitle: {
+            type: Type.STRING,
+            description: 'Dòng tiêu đề phụ ghi rõ mã Năng lực số và nhóm An toàn mạng toàn diện theo Phụ lục 6-7, ví dụ: "(Tích hợp Năng lực số – Mã 4.1.NC1a, 4.1.NC1b, 4.1.NC1c, 4.1.NC1d, 4.2.NC1a, 2.6.NC1b & An toàn mạng toàn diện – Nhóm ATM4 [B])".',
+          },
+          ppctInfo: {
+            type: Type.STRING,
+            description: 'Thông tin số tiết và tiết PPCT theo Phụ lục 6, ví dụ: "02 tiết (tiết 9, 10 theo PPCT – Phụ lục 6)".',
           },
           objectives: {
             type: Type.OBJECT,
@@ -1728,18 +1747,7 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
               knowledge: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'Danh sách các mục tiêu về kiến thức (Yêu cầu cần đạt theo CT GDPT 2018 và nội dung bài học trong file SGK đính kèm).',
-              },
-              generalCompetencies: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    name: { type: Type.STRING, description: 'Tên năng lực chung (Tự chủ và tự học, Giao tiếp và hợp tác, Giải quyết vấn đề và sáng tạo).' },
-                    description: { type: Type.STRING, description: 'Biểu hiện cụ thể của năng lực chung trong bài dạy.' },
-                  },
-                  required: ['name', 'description'],
-                },
+                description: '1. Về kiến thức: Danh sách các mục tiêu kiến thức theo SGK đính kèm.',
               },
               informaticsCompetencies: {
                 type: Type.ARRAY,
@@ -1748,7 +1756,7 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
                   properties: {
                     code: { type: Type.STRING, description: 'Mã năng lực tin học (NLa, NLb, NLc, NLd, NLe).' },
                     name: { type: Type.STRING, description: 'Tên thành phần năng lực tin học.' },
-                    description: { type: Type.STRING, description: 'Biểu hiện cụ thể gắn với nội dung bài học trong SGK.' },
+                    description: { type: Type.STRING, description: '2.a) Năng lực Tin học: Biểu hiện cụ thể học sinh đạt được theo YCCĐ SGK.' },
                   },
                   required: ['code', 'name', 'description'],
                 },
@@ -1758,12 +1766,37 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    code: { type: Type.STRING, description: 'Mã chỉ báo năng lực số theo Công văn 3456/BGDĐT-GDTrH (ví dụ: NLS 1.1, NLS 2.2, NLS 3.1, NLS 4.2, NLS 5.1, NLS 6.1).' },
-                    domain: { type: Type.STRING, description: 'Miền năng lực số theo Công văn 3456 (1. Khai thác dữ liệu và thông tin; 2. Giao tiếp và hợp tác trong môi trường số; 3. Sáng tạo nội dung số; 4. An toàn số; 5. Giải quyết vấn đề số; 6. Ứng dụng Trí tuệ nhân tạo).' },
+                    code: { type: Type.STRING, description: 'Mã chỉ báo năng lực số cụ thể theo Phụ lục 6 & CV 3456 (ví dụ: 4.1.NC1a, 4.1.NC1b, 4.1.NC1c, 4.1.NC1d, 4.2.NC1a, 2.6.NC1b, 3.4.NC1a, 6.1.CB2a...).' },
+                    domain: { type: Type.STRING, description: 'Miền năng lực số theo Công văn 3456.' },
                     indicator: { type: Type.STRING, description: 'Chỉ báo biểu hiện năng lực số cụ thể học sinh đạt được.' },
-                    applicationInLesson: { type: Type.STRING, description: 'Địa chỉ hoạt động trong bài dạy và cách thức tổ chức phát triển năng lực số cho học sinh.' },
+                    applicationInLesson: { type: Type.STRING, description: 'Các hoạt động cụ thể trong bài dạy thực hiện chỉ báo này (ví dụ: "Hoạt động 1, Hoạt động 2.1, Hoạt động 2.2, Hoạt động 3").' },
                   },
                   required: ['code', 'domain', 'indicator', 'applicationInLesson'],
+                },
+              },
+              cyberSecurityCompetenciesAtm: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    atmGroup: { type: Type.STRING, description: 'Nhóm An toàn mạng toàn diện theo Phụ lục 6 (ví dụ: "Nhóm ATM4", "Nhóm ATM2, ATM6", "Nhóm ATM7").' },
+                    level: { type: Type.STRING, description: 'Mức độ tích hợp theo Phụ lục 6: "[B]" (Bắt buộc) hoặc "[KK]" (Khuyến khích).' },
+                    requirement: { type: Type.STRING, description: 'c) [Yêu cầu An toàn mạng toàn diện]: Nội dung yêu cầu cần đạt về An toàn mạng của bài học theo đúng Phụ lục 6 & mẫu KHBD Phụ lục 7.' },
+                    processAndSkills: { type: Type.STRING, description: 'Quy trình vận dụng trong bài (ví dụ: Quy trình Nhận biết – Suy xét – Hành động; quy trình SIFT kiểm chứng thông tin; nguyên tắc sao lưu 3-2-1; kiểm thử mã nguồn AI...).' },
+                    expectedProduct: { type: Type.STRING, description: 'Sản phẩm minh chứng của học sinh (ví dụ: Phiếu học tập số 1 "Phân tích Nhận biết – Suy xét – Hành động", Bộ thẻ tình huống/Hồ sơ tin nhắn, Bảng kiểm tự rà soát an toàn tài khoản, Sơ đồ ứng phó và lời khuyên hướng dẫn người thân – biểu hiện Bậc 5).' },
+                  },
+                  required: ['atmGroup', 'level', 'requirement', 'processAndSkills', 'expectedProduct'],
+                },
+              },
+              generalCompetencies: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING, description: 'Tên năng lực chung (Tự chủ và tự học, Giao tiếp và hợp tác, Giải quyết vấn đề và sáng tạo).' },
+                    description: { type: Type.STRING, description: 'Biểu hiện cụ thể gắn với việc hoàn thành Phiếu học tập số 1 và thảo luận nhóm.' },
+                  },
+                  required: ['name', 'description'],
                 },
               },
               aiCompetencies2422: {
@@ -1771,10 +1804,10 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    competencyArea: { type: Type.STRING, description: 'Mạch năng lực / Định hướng tích hợp AI theo Công văn 2422/BGDĐT-GDTrH (Tư duy lấy con người làm trung tâm & Đạo đức AI; Kỹ năng khai thác công cụ AI hỗ trợ học tập; Kiểm chứng thông tin & An toàn dữ liệu).' },
+                    competencyArea: { type: Type.STRING, description: 'Mạch năng lực / Định hướng tích hợp AI theo Công văn 2422/BGDĐT-GDTrH.' },
                     learningObjective: { type: Type.STRING, description: 'Mục tiêu phát triển năng lực AI cho học sinh trong bài dạy.' },
                     aiToolAndMethod: { type: Type.STRING, description: 'Công cụ AI và phương pháp GV - HS sử dụng trong hoạt động dạy học.' },
-                    ethicalAndSafetyNote: { type: Type.STRING, description: 'Nguyên tắc đạo đức AI, chống phụ thuộc thụ động, kiểm chứng kết quả với SGK và bảo mật dữ liệu theo CV 2422.' },
+                    ethicalAndSafetyNote: { type: Type.STRING, description: 'Nguyên tắc đạo đức AI, kiểm chứng kết quả với SGK và bảo mật dữ liệu cá nhân theo CV 2422 & ATM7.' },
                   },
                   required: ['competencyArea', 'learningObjective', 'aiToolAndMethod', 'ethicalAndSafetyNote'],
                 },
@@ -1784,20 +1817,26 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    name: { type: Type.STRING, description: 'Tên phẩm chất (Chăm chỉ, Trách nhiệm, Trung thực).' },
-                    description: { type: Type.STRING, description: 'Biểu hiện phẩm chất gắn với bài học và văn hóa số.' },
+                    name: { type: Type.STRING, description: '3. Về phẩm chất: Tên phẩm chất (Trách nhiệm, Trung thực, Chăm chỉ).' },
+                    description: { type: Type.STRING, description: 'Biểu hiện phẩm chất gắn với bài học, bảo vệ thông tin/tài khoản và văn hóa số.' },
                   },
                   required: ['name', 'description'],
                 },
               },
+              integratedObjective: {
+                type: Type.STRING,
+                description: '4. Mục tiêu tích hợp (chuẩn mẫu KHBD Phụ lục 7): Đoạn văn tổng hợp kết nối YCCĐ Tin học của bài + quy trình Nhận biết – Suy xét – Hành động cho Yêu cầu An toàn mạng toàn diện + hướng dẫn người thân cách ứng phó kèm mã chỉ báo (ví dụ: 4.1.NC1b; 4.1.NC1c; 4.1.NC1d – ATM4).',
+              },
             },
             required: [
               'knowledge',
-              'generalCompetencies',
               'informaticsCompetencies',
               'digitalCompetencies3456',
+              'cyberSecurityCompetenciesAtm',
+              'generalCompetencies',
               'aiCompetencies2422',
               'qualities',
+              'integratedObjective',
             ],
           },
           equipmentAndMaterials: {
@@ -1806,12 +1845,12 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
               teacherPreparation: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'Thiết bị dạy học, học liệu từ file SGK đính kèm, phiếu học tập và công cụ số/AI của giáo viên.',
+                description: '1. Giáo viên: SGK Tin học (trang cụ thể), máy tính, máy chiếu, Bộ ngữ liệu thẻ tình huống giả định, Phiếu học tập số 1 "Phân tích Nhận biết – Suy xét – Hành động" (khổ A3), Bảng kiểm tự rà soát (5 câu), Sơ đồ ứng phó và Rubric đánh giá (mục IV).',
               },
               studentPreparation: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'SGK, dụng cụ học tập, thiết bị số và chuẩn bị của học sinh.',
+                description: '2. Học sinh: SGK Tin học, vở ghi; lưu ý an toàn không yêu cầu học sinh truy cập tài khoản thật hay nhập dữ liệu cá nhân thật trên lớp.',
               },
             },
             required: ['teacherPreparation', 'studentPreparation'],
@@ -1824,29 +1863,41 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
                 id: { type: Type.STRING },
                 title: {
                   type: Type.STRING,
-                  description: 'Tên hoạt động chuẩn Công văn 5512 (Hoạt động 1: Xác định vấn đề/Khởi động; Hoạt động 2.1, 2.2...: Hình thành kiến thức mới theo từng mục trong SGK; Hoạt động 3: Luyện tập; Hoạt động 4: Vận dụng).',
+                  description: 'Tên hoạt động theo đúng mẫu KHBD Phụ lục 7 & CV 5512 (ví dụ: "1. Hoạt động 1: Mở đầu – Xác định vấn đề", "2.1. Tìm hiểu...", "2.2. Phòng phân tích tình huống: Nhận biết – Suy xét – Hành động (nội dung thực hiện mục tiêu tích hợp trọng tâm)", "3. Hoạt động 3: Luyện tập", "4. Hoạt động 4: Vận dụng").',
                 },
                 durationMinutes: { type: Type.INTEGER },
+                psychologicalSafetyNote: {
+                  type: Type.STRING,
+                  description: 'Lưu ý an toàn tâm lí và bảo mật dữ liệu (nếu có, đặc biệt ở hoạt động phân tích tình huống An toàn mạng: các mẫu tình huống là giả định, không dùng thông tin thật của học sinh/gia đình).',
+                },
                 objective: { type: Type.STRING, description: 'a) Mục tiêu của hoạt động.' },
-                content: { type: Type.STRING, description: 'b) Nội dung hoạt động (trích dẫn rõ câu hỏi, hộp Hoạt động, kiến thức, bảng lệnh hoặc bài tập từ file SGK đính kèm).' },
-                product: { type: Type.STRING, description: 'c) Sản phẩm học tập cụ thể của học sinh (câu trả lời, phiếu học tập, đoạn chương trình/trang web hoặc kết quả thực hành).' },
+                integrationCode: {
+                  type: Type.STRING,
+                  description: 'Mã chỉ báo tích hợp ghi ngay dưới mục tiêu hoạt động theo mẫu Phụ lục 7 (ví dụ: "NLS 4.1.NC1b (Nhận biết), 4.1.NC1d (Suy xét – kiểm chứng độ tin cậy), 4.1.NC1c (Hành động); Yêu cầu An toàn mạng toàn diện – Nhóm ATM4 [B]").',
+                },
+                content: { type: Type.STRING, description: 'b) Nội dung hoạt động (bám sát SGK đính kèm và nhiệm vụ phân tích Nhận biết – Suy xét – Hành động).' },
+                product: { type: Type.STRING, description: 'c) Sản phẩm học tập cụ thể (Phiếu học tập số 1 "Phân tích Nhận biết – Suy xét – Hành động", Bảng tổng kết, Bảng kiểm tự rà soát 5 câu + kế hoạch 3 việc, Sơ đồ ứng phó + ghi chép hướng dẫn người thân).' },
                 implementation: {
                   type: Type.OBJECT,
                   properties: {
-                    step1TransferTask: { type: Type.STRING, description: 'Bước 1: Chuyển giao nhiệm vụ (GV giao nhiệm vụ cụ thể từ nội dung SGK như thế nào, HS tiếp nhận ra sao).' },
-                    step2PerformTask: { type: Type.STRING, description: 'Bước 2: Thực hiện nhiệm vụ (HS làm việc cá nhân/nhóm, khai thác học liệu số/AI như thế nào, GV quan sát hỗ trợ ra sao).' },
-                    step3ReportDiscuss: { type: Type.STRING, description: 'Bước 3: Báo cáo, thảo luận (GV tổ chức cho HS trình bày, nhận xét chéo và phản biện như thế nào).' },
-                    step4ConcludeJudge: { type: Type.STRING, description: 'Bước 4: Kết luận, nhận định (GV nhận xét, đánh giá và chốt kiến thức chuẩn theo hộp Kiến thức trong SGK).' },
+                    step1TransferTask: { type: Type.STRING, description: 'Bước 1 - Chuyển giao nhiệm vụ.' },
+                    step2PerformTask: { type: Type.STRING, description: 'Bước 2 - Thực hiện nhiệm vụ.' },
+                    step3ReportDiscuss: { type: Type.STRING, description: 'Bước 3 - Báo cáo, thảo luận.' },
+                    step4ConcludeJudge: { type: Type.STRING, description: 'Bước 4 - Kết luận, nhận định (lấy minh chứng đánh giá thường xuyên theo rubric mục IV).' },
                   },
                   required: ['step1TransferTask', 'step2PerformTask', 'step3ReportDiscuss', 'step4ConcludeJudge'],
                 },
                 digitalCompetencyIntegration3456: {
                   type: Type.STRING,
-                  description: 'Mô tả cụ thể việc tích hợp Năng lực số theo Công văn 3456/BGDĐT-GDTrH ngay trong hoạt động này (mã NLS và hoạt động rèn luyện của HS).',
+                  description: 'Mô tả cụ thể việc tích hợp Năng lực số (mã NLS theo Phụ lục 6 & CV 3456) trong hoạt động này.',
+                },
+                cyberSecurityIntegrationAtm: {
+                  type: Type.STRING,
+                  description: 'Mô tả cụ thể việc tích hợp An toàn mạng toàn diện (Nhóm ATM theo Phụ lục 6-7, quy trình Nhận biết – Suy xét – Hành động và sản phẩm minh chứng) trong hoạt động này.',
                 },
                 aiIntegration2422: {
                   type: Type.STRING,
-                  description: 'Mô tả cụ thể việc tích hợp Trí tuệ nhân tạo (AI) theo Công văn 2422/BGDĐT-GDTrH trong hoạt động này (cách GV/HS dùng AI hỗ trợ, đặt prompt, kiểm chứng thông tin và lưu ý đạo đức AI).',
+                  description: 'Mô tả cụ thể việc tích hợp Trí tuệ nhân tạo (AI) có trách nhiệm theo Công văn 2422 trong hoạt động này.',
                 },
               },
               required: [
@@ -1854,35 +1905,68 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
                 'title',
                 'durationMinutes',
                 'objective',
+                'integrationCode',
                 'content',
                 'product',
                 'implementation',
                 'digitalCompetencyIntegration3456',
+                'cyberSecurityIntegrationAtm',
                 'aiIntegration2422',
               ],
             },
           },
           assessmentRubric: {
             type: Type.ARRAY,
+            description: 'IV. CÔNG CỤ ĐÁNH GIÁ HOẠT ĐỘNG TÍCH HỢP NLS - ATM: Gồm 4 tiêu chí chuẩn mẫu Phụ lục 7 (1. NHẬN BIẾT – Nhận diện dấu hiệu; 2. SUY XÉT – Phân tích thủ đoạn/rủi ro và kiểm chứng; 3. HÀNH ĐỘNG – Hành động an toàn; 4. Hướng dẫn người khác – biểu hiện Bậc 5) với 4 mức đánh giá Tốt, Khá, Đạt, Chưa đạt theo Thông tư 22/2021/TT-BGDĐT.',
             items: {
               type: Type.OBJECT,
               properties: {
-                criteria: { type: Type.STRING, description: 'Tiêu chí đánh giá (Kiến thức SGK, Thực hành Tin học, Năng lực số CV 3456, Ứng dụng AI có trách nhiệm CV 2422).' },
-                levelGood: { type: Type.STRING, description: 'Mô tả mức Tốt (8.0 - 10 điểm).' },
-                levelPass: { type: Type.STRING, description: 'Mô tả mức Đạt (5.0 - 7.9 điểm).' },
-                levelNeedEffort: { type: Type.STRING, description: 'Mô tả mức Cần cố gắng (< 5.0 điểm).' },
+                criteria: { type: Type.STRING, description: 'Tiêu chí (chỉ báo), ví dụ: "1. NHẬN BIẾT – Nhận diện dấu hiệu (4.1.NC1b; ATM4)"' },
+                levelGood: { type: Type.STRING, description: 'Mức Tốt' },
+                levelFair: { type: Type.STRING, description: 'Mức Khá' },
+                levelPass: { type: Type.STRING, description: 'Mức Đạt' },
+                levelNeedEffort: { type: Type.STRING, description: 'Mức Chưa đạt' },
               },
-              required: ['criteria', 'levelGood', 'levelPass', 'levelNeedEffort'],
+              required: ['criteria', 'levelGood', 'levelFair', 'levelPass', 'levelNeedEffort'],
+            },
+          },
+          rubricConclusionRule: {
+            type: Type.STRING,
+            description: 'Quy ước kết luận dưới bảng Rubric theo Thông tư 22/2021/TT-BGDĐT (ví dụ: Nhóm đạt yêu cầu ATM và các chỉ báo NLS khi đạt từ mức Đạt trở lên ở cả bốn tiêu chí; tiêu chí 4 đồng thời là minh chứng cho biểu hiện Bậc 5 – hướng dẫn người khác cách ứng phó...).',
+          },
+          worksheetSampleAnswers: {
+            type: Type.ARRAY,
+            description: 'V. GHI CHÚ CHO GIÁO VIÊN: GỢI Ý ĐÁP ÁN PHIẾU HỌC TẬP SỐ 1 (Bảng 5 cột gồm 4-6 Mẫu/Tình huống giả định cụ thể: Mẫu / Kết luận | NHẬN BIẾT – Dấu hiệu bất thường | SUY XÉT – Thủ đoạn, nguy cơ, cách kiểm chứng | HÀNH ĐỘNG – Hành động an toàn (theo thứ tự) | Lời khuyên gửi người thân).',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                sampleAndConclusion: { type: Type.STRING, description: 'Cột 1: Mẫu / Kết luận (ví dụ: "Mẫu 1: ❌ Lừa đảo" hoặc "Mẫu 6: ✅ Hợp lệ")' },
+                recognizeSigns: { type: Type.STRING, description: 'Cột 2: NHẬN BIẾT – Dấu hiệu bất thường' },
+                considerTacticsAndVerify: { type: Type.STRING, description: 'Cột 3: SUY XÉT – Thủ đoạn, nguy cơ, cách kiểm chứng' },
+                safeActionSequence: { type: Type.STRING, description: 'Cột 4: HÀNH ĐỘNG – Hành động an toàn (theo thứ tự mũi tên →)' },
+                adviceForRelatives: { type: Type.STRING, description: 'Cột 5: Lời khuyên gửi người thân (ngắn gọn, dễ nhớ, đặt trong ngoặc kép)' },
+              },
+              required: [
+                'sampleAndConclusion',
+                'recognizeSigns',
+                'considerTacticsAndVerify',
+                'safeActionSequence',
+                'adviceForRelatives',
+              ],
             },
           },
         },
         required: [
           'lessonTitle',
           'topic',
+          'integrationSubtitle',
+          'ppctInfo',
           'objectives',
           'equipmentAndMaterials',
           'activities',
           'assessmentRubric',
+          'rubricConclusionRule',
+          'worksheetSampleAnswers',
         ],
       };
 
@@ -1890,50 +1974,60 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
         ? options.selectedDigitalDomains3456.join('; ')
         : 'Tất cả 6 miền năng lực số cốt lõi theo Công văn 3456/BGDĐT-GDTrH';
 
+      const selectedAtmGroupsText = Array.isArray(options.selectedCyberSecurityAtmGroups) && options.selectedCyberSecurityAtmGroups.length > 0
+        ? options.selectedCyberSecurityAtmGroups.join('; ')
+        : atmGroupLabels;
+
       const selectedAiModesText = Array.isArray(options.selectedAiModes2422) && options.selectedAiModes2422.length > 0
         ? options.selectedAiModes2422.join('; ')
-        : 'Tích hợp toàn diện theo Công văn 2422/BGDĐT-GDTrH (Phát triển tư duy AI, ứng dụng công cụ AI hỗ trợ học tập/lập trình/thiết kế và giáo dục đạo đức, kiểm chứng thông tin AI)';
+        : 'Tích hợp toàn diện theo Công văn 2422/BGDĐT-GDTrH';
 
       const prompt = `
 Bạn là Chuyên gia Sư phạm Tin học THPT hàng đầu của Bộ Giáo dục và Đào tạo Việt Nam.
-Hãy biên soạn một **KẾ HOẠCH BÀI DẠY (GIÁO ÁN)** môn **Tin học (${grade})** hoàn chỉnh, chi tiết, sâu sắc và chuẩn mực sư phạm theo đúng 3 văn bản chỉ đạo của Bộ Giáo dục và Đào tạo:
-1. **Phụ lục IV - Công văn số 5512/BGDĐT-GDTrH** về xây dựng và tổ chức thực hiện kế hoạch giáo dục của nhà trường (cấu trúc I. Mục tiêu; II. Thiết bị dạy học và học liệu; III. Tiến trình dạy học gồm 4 chuỗi hoạt động, mỗi hoạt động có đủ 4 mục a) Mục tiêu, b) Nội dung, c) Sản phẩm, d) Tổ chức thực hiện với 4 bước: Bước 1: Chuyển giao nhiệm vụ, Bước 2: Thực hiện nhiệm vụ, Bước 3: Báo cáo, thảo luận, Bước 4: Kết luận, nhận định).
-2. **Công văn số 3456/BGDĐT-GDTrH** hướng dẫn triển khai Khung năng lực số cho học sinh phổ thông (tích hợp rõ mã năng lực số, miền năng lực số và chỉ báo biểu hiện vào mục tiêu và từng hoạt động dạy học).
-3. **Công văn số 2422/BGDĐT-GDTrH** của Bộ Giáo dục và Đào tạo về hướng dẫn giáo dục Trí tuệ nhân tạo (AI) và ứng dụng AI có trách nhiệm trong dạy và học phổ thông (lấy con người làm trung tâm, phát triển tư duy phản biện, kỹ năng đặt câu lệnh/prompt, kiểm chứng thông tin do AI sinh ra với kiến thức chuẩn SGK, bảo mật dữ liệu cá nhân và đạo đức học thuật).
+Hãy biên soạn một **KẾ HOẠCH BÀI DẠY (GIÁO ÁN MINH HOẠ)** môn **Tin học (${grade})** hoàn chỉnh, chi tiết, chuẩn mực theo đúng **MẪU KẾ HOẠCH BÀI DẠY MINH HOẠ (PHỤ LỤC 7)** và **BẢNG KẾ HOẠCH DẠY HỌC TIN HỌC TÍCH HỢP NLS - ATM CẤP THPT (PHỤ LỤC 6)** đính kèm, kết hợp đồng bộ:
+1. **Công văn số 5512/BGDĐT-GDTrH** (cấu trúc I. Mục tiêu; II. Thiết bị dạy học và học liệu; III. Tiến trình dạy học; IV. Công cụ đánh giá hoạt động tích hợp NLS - ATM; V. Ghi chú cho giáo viên: Gợi ý đáp án Phiếu học tập số 1).
+2. **Phụ lục 6 & Phụ lục 7 - Tích hợp Năng lực số (CV 3456) và An toàn mạng toàn diện (ATM1 đến ATM8)**:
+   - Ghi rõ các mã chỉ báo Năng lực số chuẩn xác theo Phụ lục 6 (ví dụ: \`4.1.NC1a\`, \`4.1.NC1b\`, \`4.1.NC1c\`, \`4.1.NC1d\`, \`4.2.NC1a\`, \`2.6.NC1b\`, \`3.4.NC1a\`, \`6.1.CB2a\`...) và nhóm An toàn mạng toàn diện (\`ATM1\`..\`ATM8\`, mức \`[B]\` Bắt buộc hoặc \`[KK]\` Khuyến khích).
+   - Trong mục **I. MỤC TIÊU**, bắt buộc có đầy đủ:
+     + \`1. Về kiến thức\`
+     + \`2. Về năng lực\`: gồm \`a) Năng lực Tin học\`, \`b) Năng lực số\` (ghi rõ mã chỉ báo + biểu hiện + áp dụng tại Hoạt động nào), \`c) [Yêu cầu An toàn mạng toàn diện] (Nhóm ATM... – mức [B]/[KK])\`, \`d) Năng lực chung\`, \`e) Tích hợp AI theo CV 2422\`.
+     + \`3. Về phẩm chất\` (Trách nhiệm, Trung thực, Chăm chỉ).
+     + \`4. Mục tiêu tích hợp\`: Đoạn văn tổng hợp kết nối YCCĐ Tin học + Yêu cầu An toàn mạng toàn diện theo quy trình **Nhận biết – Suy xét – Hành động** + hướng dẫn người thân cách ứng phó (biểu hiện Bậc 5) kèm mã chỉ báo \`(NLS... – ATM...)\`.
+3. **Trong mục III. TIẾN TRÌNH DẠY HỌC (Theo mẫu Phụ lục 7)**:
+   - Mỗi hoạt động (1, 2.1, 2.2, 2.3, 2.4, 3, 4) đều phải có dòng **Mã chỉ báo tích hợp:** (ví dụ: \`NLS 4.1.NC1b (Nhận biết), 4.1.NC1d (Suy xét – kiểm chứng độ tin cậy), 4.1.NC1c (Hành động); Yêu cầu An toàn mạng toàn diện – Nhóm ATM4 [B]\`).
+   - Thiết kế hoạt động trọng tâm thực hiện mục tiêu tích hợp An toàn mạng (như phân tích bộ thẻ tình huống / Hồ sơ tin nhắn / kịch bản giả định theo 3 bước **Nhận biết – Suy xét – Hành động**, có *Lưu ý an toàn tâm lí*, sản phẩm là **Phiếu học tập số 1 "Phân tích Nhận biết – Suy xét – Hành động"**, **Bảng kiểm tự rà soát an toàn (5 câu)**, **Sơ đồ ứng phó** và **Lời khuyên hướng dẫn người thân**).
+4. **Trong mục IV. CÔNG CỤ ĐÁNH GIÁ HOẠT ĐỘNG TÍCH HỢP NLS - ATM**:
+   - Xây dựng bảng Rubric đánh giá Phiếu học tập số 1 theo **Thông tư 22/2021/TT-BGDĐT** gồm 4 mức: **Tốt | Khá | Đạt | Chưa đạt** cho 4 tiêu chí chuẩn mẫu Phụ lục 7:
+     1. \`1. NHẬN BIẾT – Nhận diện dấu hiệu (...; ATM...)\`
+     2. \`2. SUY XÉT – Phân tích thủ đoạn/rủi ro và kiểm chứng (...; ATM...)\`
+     3. \`3. HÀNH ĐỘNG – Hành động an toàn (...; ATM...)\`
+     4. \`4. Hướng dẫn người khác (biểu hiện Bậc 5; ATM...)\`
+   - Kèm theo **Quy ước kết luận** đánh giá thường xuyên theo Thông tư 22/2021/TT-BGDĐT.
+5. **Trong mục V. GHI CHÚ CHO GIÁO VIÊN: GỢI Ý ĐÁP ÁN PHIẾU HỌC TẬP SỐ 1**:
+   - Xây dựng bảng gợi ý đáp án chi tiết gồm **5 đến 6 Mẫu/Tình huống giả định** (bao gồm các mẫu rủi ro/lừa đảo/vi phạm \`❌\` và ít nhất 1 mẫu an toàn/hợp lệ \`✅\` để học sinh phân biệt) theo đúng 5 cột của mẫu KHBD đính kèm:
+     \`Mẫu / Kết luận\` | \`NHẬN BIẾT – Dấu hiệu bất thường\` | \`SUY XÉT – Thủ đoạn, nguy cơ, cách kiểm chứng\` | \`HÀNH ĐỘNG – Hành động an toàn (theo thứ tự)\` | \`Lời khuyên gửi người thân\`.
 
 ======================================================================
-THÔNG TIN BÀI DẠY & NỘI DUNG TỪ SÁCH GIÁO KHOA ĐÍNH KÈM:
+THÔNG TIN BÀI DẠY & CHỈ SỐ PHỤ LỤC 6 ĐỐI CHIẾU CHÍNH XÁC CHO BÀI NÀY:
 ======================================================================
 - **Khối lớp:** ${grade}
 - **Chủ đề:** ${topic}
 - **Tên bài dạy:** ${lessonTitle}
-- **Thời lượng thực hiện:** ${periods} tiết (${periods * 45} phút)
-- **Bộ Sách giáo khoa:** Tin học ${grade} - ${textbookName}
-- **Tài liệu SGK tham chiếu trong hệ thống:** "${textbookRef.textbookFile}" (${textbookRef.textbookTitle}, ${textbookRef.pageRange})
+- **Thời lượng thực hiện:** ${periods} tiết (${periods * 45} phút) — Tiết PPCT theo Phụ lục 6: ${appendix6Mapping.ppctPeriods} (${appendix6Mapping.periods})
+- **Chỉ báo Năng lực số (NLS) theo Phụ lục 6 của bài này:** ${appendix6Mapping.nlsCodes.join(', ')}
+- **Nhóm An toàn mạng toàn diện (ATM) theo Phụ lục 6 của bài này:** ${appendix6Mapping.atmGroups.length > 0 ? `${appendix6Mapping.atmGroups.join(', ')} (Mức: [${appendix6Mapping.level || 'KK'}])` : 'Tích hợp ATM theo ngữ cảnh bài học'}
+- **Chi tiết nhóm ATM:** ${selectedAtmGroupsText}
+${appendix6Mapping.cyberSecurityRequirement ? `- **[Yêu cầu An toàn mạng toàn diện] chuẩn theo Phụ lục 6 của bài này (BẮT BUỘC ĐƯA NGUYÊN VẸN VÀO MỤC I.2.c VÀ TRIỂN KHAI TRONG HOẠT ĐỘNG DẠY HỌC):**\n  "${appendix6Mapping.cyberSecurityRequirement}"` : ''}
+${appendix6Mapping.suggestedProductsAndActivities ? `- **Sản phẩm học tập & Học liệu tích hợp An toàn mạng bắt buộc có trong bài:**\n  ${appendix6Mapping.suggestedProductsAndActivities}` : ''}
+- **Tài liệu SGK tham chiếu:** "${textbookRef.textbookFile}" (${textbookRef.textbookTitle}, ${textbookRef.pageRange})
 - **Kiến thức cốt lõi chuẩn của bài học trong SGK:**
 ${textbookRef.keyFacts}
 - **Các khái niệm trọng tâm trong SGK:** ${textbookRef.coreConcepts.join(', ')}
-${options.fileName ? `- **Tệp SGK giáo viên đính kèm trực tiếp:** "${options.fileName}" (BẮT BUỘC khai thác trực tiếp các mục đề mục, hộp Hoạt động, hộp Kiến thức, Câu hỏi củng cố, phần Luyện tập và Vận dụng từ tệp SGK đính kèm này).` : ''}
+${options.fileName ? `- **Tệp SGK giáo viên đính kèm trực tiếp:** "${options.fileName}"` : ''}
 ${extractedSgkText ? `\n======================================================================\nNỘI DUNG TRÍCH XUẤT TRỰC TIẾP TỪ FILE SGK ĐÍNH KÈM ("${options.fileName}"):\n======================================================================\n${extractedSgkText.slice(0, 28000)}\n======================================================================` : ''}
 - **Miền Năng lực số ưu tiên tích hợp (CV 3456):** ${selectedDomainsText}
 - **Định hướng tích hợp AI ưu tiên (CV 2422):** ${selectedAiModesText}
 ${options.additionalInstructions ? `- **Yêu cầu sư phạm bổ sung của Giáo viên:** ${options.additionalInstructions}` : ''}
-
-======================================================================
-YÊU CẦU CHI TIẾT KHI SOẠN KẾ HOẠCH BÀI DẠY:
-======================================================================
-1. **Bám sát 100% nội dung file SGK đính kèm**:
-   - Nếu giáo viên đính kèm file SGK (PDF/Word/Ảnh/Text), hãy đọc kỹ tên bài, các mục 1, 2, 3..., các hộp "Hoạt động", hộp "Kiến thức mới", ví dụ mã nguồn (Python, HTML, CSS, SQL...) và các câu hỏi "Luyện tập", "Vận dụng" trong file SGK đính kèm để đưa nguyên vẹn tinh thần và nội dung vào từng hoạt động dạy học.
-2. **Phần III. TIẾN TRÌNH DẠY HỌC (Chuẩn Công văn 5512)**:
-   - Thiết kế tối thiểu 5 hoạt động chi tiết (tổng thời lượng bằng ${periods * 45} phút):
-     + **Hoạt động 1: Xác định vấn đề / Mở đầu (Khởi động)**
-     + **Hoạt động 2.1: Hình thành kiến thức mới - Nội dung trọng tâm 1 của bài SGK**
-     + **Hoạt động 2.2: Hình thành kiến thức mới - Nội dung trọng tâm 2 / Thực hành khám phá của bài SGK** (có thể thêm Hoạt động 2.3 nếu bài dài hoặc ${periods} tiết)
-     + **Hoạt động 3: Luyện tập** (nêu rõ câu hỏi/bài tập luyện tập bám sát SGK ở mục b) Nội dung, và trình bày rõ lời giải/đáp án chi tiết ở mục c) Sản phẩm)
-     + **Hoạt động 4: Vận dụng** (giao nhiệm vụ gắn với thực tiễn cuộc sống, hướng dẫn học sinh sử dụng công cụ số & AI có kiểm chứng theo CV 3456 và CV 2422).
-3. **Tích hợp Năng lực số (CV 3456) và AI (CV 2422) thực chất, không hình thức**:
-   - Ở mục I. MỤC TIÊU: Liệt kê rõ ít nhất 3-4 chỉ báo Năng lực số theo CV 3456 (kèm mã NLS 1.x - 6.x) và 3 mạch tích hợp AI theo CV 2422 phù hợp trực tiếp với bài học Tin học này.
-   - Ở từng hoạt động trong mục III: Chỉ rõ tại trường \`digitalCompetencyIntegration3456\` và \`aiIntegration2422\` cách học sinh rèn luyện năng lực số và cách GV/HS ứng dụng AI (ví dụ: câu lệnh prompt mẫu gợi ý, cách kiểm chứng đầu ra của AI so với SGK, quy tắc không sao chép thụ động).
 
 Trả về kết quả JSON hợp lệ theo đúng schema.
 `;
@@ -1956,6 +2050,12 @@ Trả về kết quả JSON hợp lệ theo đúng schema.
       const parsed = JSON.parse(jsonText);
 
       const nowIso = new Date().toISOString();
+      const defaultSubtitle = `(Tích hợp Năng lực số – Mã ${appendix6Mapping.nlsCodes.join(', ')}${
+        appendix6Mapping.atmGroups.length > 0
+          ? ` & An toàn mạng toàn diện – Nhóm ${appendix6Mapping.atmGroups.join(', ')} [${appendix6Mapping.level || 'KK'}]`
+          : ''
+      })`;
+
       const lessonPlan: LessonPlan5512 = {
         id: 'KHBD-' + Date.now().toString(36).toUpperCase().slice(-6),
         schoolName,
@@ -1965,6 +2065,8 @@ Trả về kết quả JSON hợp lệ theo đúng schema.
         grade,
         topic: parsed.topic || topic,
         lessonTitle: parsed.lessonTitle || lessonTitle,
+        integrationSubtitle: parsed.integrationSubtitle || defaultSubtitle,
+        ppctInfo: parsed.ppctInfo || `0${periods} tiết (tiết ${appendix6Mapping.ppctPeriods} theo PPCT – Phụ lục 6)`,
         periods,
         textbookName,
         sourceFileName: options.fileName || textbookRef.textbookFile,
@@ -1974,8 +2076,24 @@ Trả về kết quả JSON hợp lệ theo đúng schema.
           generalCompetencies: Array.isArray(parsed.objectives?.generalCompetencies) ? parsed.objectives.generalCompetencies : [],
           informaticsCompetencies: Array.isArray(parsed.objectives?.informaticsCompetencies) ? parsed.objectives.informaticsCompetencies : [],
           digitalCompetencies3456: Array.isArray(parsed.objectives?.digitalCompetencies3456) ? parsed.objectives.digitalCompetencies3456 : [],
+          cyberSecurityCompetenciesAtm: Array.isArray(parsed.objectives?.cyberSecurityCompetenciesAtm)
+            ? parsed.objectives.cyberSecurityCompetenciesAtm
+            : appendix6Mapping.cyberSecurityRequirement
+            ? [
+                {
+                  atmGroup: `Nhóm ${appendix6Mapping.atmGroups.join(', ') || 'ATM4'}`,
+                  level: `[${appendix6Mapping.level || 'B'}]`,
+                  requirement: appendix6Mapping.cyberSecurityRequirement,
+                  processAndSkills: 'Quy trình Nhận biết – Suy xét – Hành động và kiểm chứng qua kênh độc lập.',
+                  expectedProduct:
+                    appendix6Mapping.suggestedProductsAndActivities ||
+                    'Phiếu học tập số 1 "Phân tích Nhận biết – Suy xét – Hành động", Bảng kiểm tự rà soát và Sơ đồ ứng phó.',
+                },
+              ]
+            : [],
           aiCompetencies2422: Array.isArray(parsed.objectives?.aiCompetencies2422) ? parsed.objectives.aiCompetencies2422 : [],
           qualities: Array.isArray(parsed.objectives?.qualities) ? parsed.objectives.qualities : [],
+          integratedObjective: parsed.objectives?.integratedObjective || '',
         },
         equipmentAndMaterials: {
           teacherPreparation: Array.isArray(parsed.equipmentAndMaterials?.teacherPreparation)
@@ -1987,6 +2105,12 @@ Trả về kết quả JSON hợp lệ theo đúng schema.
         },
         activities: Array.isArray(parsed.activities) ? parsed.activities : [],
         assessmentRubric: Array.isArray(parsed.assessmentRubric) ? parsed.assessmentRubric : [],
+        rubricConclusionRule:
+          parsed.rubricConclusionRule ||
+          'Nhóm đạt yêu cầu An toàn mạng toàn diện (ATM) và các chỉ báo Năng lực số khi đạt từ mức Đạt trở lên ở cả bốn tiêu chí; tiêu chí 4 đồng thời là minh chứng cho biểu hiện Bậc 5 (hướng dẫn người khác cách ứng phó). Kết quả dùng để nhận xét trong đánh giá thường xuyên (Thông tư số 22/2021/TT-BGDĐT), không quy đổi điểm, không lập hồ sơ minh chứng riêng.',
+        worksheetSampleAnswers: Array.isArray(parsed.worksheetSampleAnswers)
+          ? parsed.worksheetSampleAnswers
+          : [],
       };
 
       // Persist generated lesson plan on server so desktop and mobile stay synchronized
