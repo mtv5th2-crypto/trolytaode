@@ -10,11 +10,28 @@
   }
 }
 
+@page {
+  size: A4 portrait;
+  margin: 15mm 15mm 15mm 20mm;
+}
+
+.doc-justify {
+  text-align: justify;
+  text-justify: inter-word;
+}
+
 @media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   body * {
     visibility: hidden;
   }
-  #print-area, #print-area * {
+  #print-area,
+  #print-area * {
     visibility: visible;
   }
   #print-area {
@@ -22,5 +39,29 @@
     left: 0;
     top: 0;
     width: 100%;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  #print-area p,
+  #print-area li {
+    text-align: justify;
+    text-justify: inter-word;
+  }
+  #print-area .text-center,
+  #print-area .text-center * {
+    text-align: center !important;
+  }
+  #print-area pre,
+  #print-area code,
+  #print-area .font-mono {
+    text-align: left !important;
+  }
+  #print-area tr,
+  #print-area .question-print-block {
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
 }
+

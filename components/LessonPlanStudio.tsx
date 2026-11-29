@@ -1099,7 +1099,10 @@ export const LessonPlanStudio: React.FC<Props> = ({
             </div>
 
             {/* Printable Lesson Plan Document (Phụ lục IV - Công văn 5512) */}
-            <div className="bg-white rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-10 text-slate-900 space-y-6 leading-relaxed">
+            <div
+              id="print-area"
+              className="bg-white rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-10 text-slate-900 space-y-6 leading-relaxed"
+            >
               {/* Top Administrative Header */}
               <div className="grid grid-cols-2 gap-4 text-center text-xs sm:text-sm border-b border-slate-200 pb-4">
                 <div>
@@ -1151,9 +1154,9 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 {/* 1. Về kiến thức */}
                 <div className="space-y-1.5">
                   <h3 className="text-sm font-bold text-slate-900">1. Về kiến thức:</h3>
-                  <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm">
+                  <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
                     {(lessonPlan.objectives?.knowledge || []).map((k, idx) => (
-                      <li key={idx}>{k}</li>
+                      <li key={idx} className="text-justify leading-relaxed">{k}</li>
                     ))}
                   </ul>
                 </div>
@@ -1167,9 +1170,9 @@ export const LessonPlanStudio: React.FC<Props> = ({
                     <div className="text-xs sm:text-sm font-bold italic text-slate-800">
                       a) Năng lực chung:
                     </div>
-                    <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm">
+                    <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
                       {(lessonPlan.objectives?.generalCompetencies || []).map((g, idx) => (
-                        <li key={idx}>
+                        <li key={idx} className="text-justify leading-relaxed">
                           <strong>{g.name}:</strong> {g.description}
                         </li>
                       ))}
@@ -1181,9 +1184,9 @@ export const LessonPlanStudio: React.FC<Props> = ({
                     <div className="text-xs sm:text-sm font-bold italic text-slate-800">
                       b) Năng lực Tin học đặc thù (Chương trình GDPT 2018):
                     </div>
-                    <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm">
+                    <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
                       {(lessonPlan.objectives?.informaticsCompetencies || []).map((inf, idx) => (
-                        <li key={idx}>
+                        <li key={idx} className="text-justify leading-relaxed">
                           <strong>
                             [{inf.code}] {inf.name}:
                           </strong>{' '}
@@ -1220,14 +1223,14 @@ export const LessonPlanStudio: React.FC<Props> = ({
                         <tbody>
                           {(lessonPlan.objectives?.digitalCompetencies3456 || []).map((nls, idx) => (
                             <tr key={idx} className="hover:bg-slate-50">
-                              <td className="border border-slate-300 p-2 text-center font-mono font-bold text-indigo-700">
+                              <td className="border border-slate-300 p-2 text-center font-mono font-bold text-indigo-700 align-top">
                                 {nls.code}
                               </td>
-                              <td className="border border-slate-300 p-2 font-semibold">
+                              <td className="border border-slate-300 p-2 font-semibold text-justify align-top leading-relaxed">
                                 {nls.domain}
                               </td>
-                              <td className="border border-slate-300 p-2">{nls.indicator}</td>
-                              <td className="border border-slate-300 p-2">
+                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">{nls.indicator}</td>
+                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
                                 {nls.applicationInLesson}
                               </td>
                             </tr>
@@ -1249,16 +1252,16 @@ export const LessonPlanStudio: React.FC<Props> = ({
                       <table className="w-full border-collapse border border-slate-300 text-xs">
                         <thead>
                           <tr className="bg-amber-50 text-amber-950">
-                            <th className="border border-slate-300 p-2 text-left w-1/4">
+                            <th className="border border-slate-300 p-2 text-center w-1/4">
                               Mạch năng lực AI (CV 2422)
                             </th>
-                            <th className="border border-slate-300 p-2 text-left w-1/4">
+                            <th className="border border-slate-300 p-2 text-center w-1/4">
                               Mục tiêu phát triển cho HS
                             </th>
-                            <th className="border border-slate-300 p-2 text-left w-1/4">
+                            <th className="border border-slate-300 p-2 text-center w-1/4">
                               Công cụ & Phương pháp khai thác AI
                             </th>
-                            <th className="border border-slate-300 p-2 text-left w-1/4">
+                            <th className="border border-slate-300 p-2 text-center w-1/4">
                               Đạo đức AI, Kiểm chứng & An toàn số
                             </th>
                           </tr>
@@ -1266,14 +1269,14 @@ export const LessonPlanStudio: React.FC<Props> = ({
                         <tbody>
                           {(lessonPlan.objectives?.aiCompetencies2422 || []).map((ai, idx) => (
                             <tr key={idx} className="hover:bg-slate-50">
-                              <td className="border border-slate-300 p-2 font-bold text-amber-900">
+                              <td className="border border-slate-300 p-2 font-bold text-amber-900 text-justify align-top leading-relaxed">
                                 {ai.competencyArea}
                               </td>
-                              <td className="border border-slate-300 p-2">
+                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
                                 {ai.learningObjective}
                               </td>
-                              <td className="border border-slate-300 p-2">{ai.aiToolAndMethod}</td>
-                              <td className="border border-slate-300 p-2">
+                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">{ai.aiToolAndMethod}</td>
+                              <td className="border border-slate-300 p-2 text-justify align-top leading-relaxed">
                                 {ai.ethicalAndSafetyNote}
                               </td>
                             </tr>
@@ -1287,9 +1290,9 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 {/* 3. Về phẩm chất */}
                 <div className="space-y-1.5">
                   <h3 className="text-sm font-bold text-slate-900">3. Về phẩm chất:</h3>
-                  <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm">
+                  <ul className="list-disc pl-6 space-y-1 text-xs sm:text-sm text-justify">
                     {(lessonPlan.objectives?.qualities || []).map((q, idx) => (
-                      <li key={idx}>
+                      <li key={idx} className="text-justify leading-relaxed">
                         <strong>{q.name}:</strong> {q.description}
                       </li>
                     ))}
@@ -1305,17 +1308,17 @@ export const LessonPlanStudio: React.FC<Props> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     <h3 className="font-bold text-slate-900 mb-1.5">1. Đối với giáo viên:</h3>
-                    <ul className="list-disc pl-5 space-y-1">
+                    <ul className="list-disc pl-5 space-y-1 text-justify">
                       {(lessonPlan.equipmentAndMaterials?.teacherPreparation || []).map((item, idx) => (
-                        <li key={idx}>{item}</li>
+                        <li key={idx} className="text-justify leading-relaxed">{item}</li>
                       ))}
                     </ul>
                   </div>
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     <h3 className="font-bold text-slate-900 mb-1.5">2. Đối với học sinh:</h3>
-                    <ul className="list-disc pl-5 space-y-1">
+                    <ul className="list-disc pl-5 space-y-1 text-justify">
                       {(lessonPlan.equipmentAndMaterials?.studentPreparation || []).map((item, idx) => (
-                        <li key={idx}>{item}</li>
+                        <li key={idx} className="text-justify leading-relaxed">{item}</li>
                       ))}
                     </ul>
                   </div>
@@ -1343,15 +1346,15 @@ export const LessonPlanStudio: React.FC<Props> = ({
                     </div>
 
                     <div className="p-4 space-y-2.5 text-xs sm:text-sm">
-                      <div>
+                      <div className="text-justify leading-relaxed">
                         <strong className="text-slate-900">a) Mục tiêu: </strong>
                         <span className="whitespace-pre-line">{act.objective}</span>
                       </div>
-                      <div>
+                      <div className="text-justify leading-relaxed">
                         <strong className="text-slate-900">b) Nội dung (Bám sát SGK đính kèm): </strong>
                         <span className="whitespace-pre-line">{act.content}</span>
                       </div>
-                      <div>
+                      <div className="text-justify leading-relaxed">
                         <strong className="text-slate-900">c) Sản phẩm: </strong>
                         <span className="whitespace-pre-line">{act.product}</span>
                       </div>
@@ -1365,22 +1368,22 @@ export const LessonPlanStudio: React.FC<Props> = ({
                           <table className="w-full border-collapse border border-slate-300 text-xs">
                             <thead>
                               <tr className="bg-slate-100 text-slate-900">
-                                <th className="border border-slate-300 p-2.5 text-left w-7/12">
+                                <th className="border border-slate-300 p-2.5 text-center w-7/12">
                                   HOẠT ĐỘNG CỦA GIÁO VIÊN VÀ HỌC SINH (4 BƯỚC CV 5512)
                                 </th>
-                                <th className="border border-slate-300 p-2.5 text-left w-5/12">
+                                <th className="border border-slate-300 p-2.5 text-center w-5/12">
                                   SẢN PHẨM CẦN ĐẠT & TÍCH HỢP NLS (CV 3456) / AI (CV 2422)
                                 </th>
                               </tr>
                             </thead>
                             <tbody>
                               <tr>
-                                <td className="border border-slate-300 p-3 space-y-2.5 align-top">
+                                <td className="border border-slate-300 p-3 space-y-2.5 align-top text-justify leading-relaxed">
                                   <div>
                                     <div className="font-bold text-teal-900">
                                       * Bước 1: Chuyển giao nhiệm vụ:
                                     </div>
-                                    <p className="whitespace-pre-line mt-0.5">
+                                    <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step1TransferTask}
                                     </p>
                                   </div>
@@ -1388,7 +1391,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                     <div className="font-bold text-teal-900">
                                       * Bước 2: Thực hiện nhiệm vụ:
                                     </div>
-                                    <p className="whitespace-pre-line mt-0.5">
+                                    <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step2PerformTask}
                                     </p>
                                   </div>
@@ -1396,7 +1399,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                     <div className="font-bold text-teal-900">
                                       * Bước 3: Báo cáo, thảo luận:
                                     </div>
-                                    <p className="whitespace-pre-line mt-0.5">
+                                    <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step3ReportDiscuss}
                                     </p>
                                   </div>
@@ -1404,17 +1407,17 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                     <div className="font-bold text-teal-900">
                                       * Bước 4: Kết luận, nhận định:
                                     </div>
-                                    <p className="whitespace-pre-line mt-0.5">
+                                    <p className="whitespace-pre-line mt-0.5 text-justify">
                                       {act.implementation?.step4ConcludeJudge}
                                     </p>
                                   </div>
                                 </td>
-                                <td className="border border-slate-300 p-3 space-y-3 align-top bg-slate-50/50">
+                                <td className="border border-slate-300 p-3 space-y-3 align-top bg-slate-50/50 text-justify leading-relaxed">
                                   <div>
                                     <div className="font-bold text-slate-900">
                                       1. Nội dung / Sản phẩm cốt lõi:
                                     </div>
-                                    <p className="whitespace-pre-line mt-0.5">{act.product}</p>
+                                    <p className="whitespace-pre-line mt-0.5 text-justify">{act.product}</p>
                                   </div>
 
                                   <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
@@ -1422,7 +1425,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                       <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                       <span>2. Tích hợp Năng lực số (CV 3456):</span>
                                     </div>
-                                    <p className="whitespace-pre-line mt-1 text-indigo-950">
+                                    <p className="whitespace-pre-line mt-1 text-indigo-950 text-justify">
                                       {act.digitalCompetencyIntegration3456}
                                     </p>
                                   </div>
@@ -1432,7 +1435,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
                                       <Cpu className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                       <span>3. Tích hợp AI có trách nhiệm (CV 2422):</span>
                                     </div>
-                                    <p className="whitespace-pre-line mt-1 text-amber-950">
+                                    <p className="whitespace-pre-line mt-1 text-amber-950 text-justify">
                                       {act.aiIntegration2422}
                                     </p>
                                   </div>
@@ -1458,16 +1461,16 @@ export const LessonPlanStudio: React.FC<Props> = ({
                       <table className="w-full border-collapse border border-slate-300 text-xs">
                         <thead>
                           <tr className="bg-teal-50 text-teal-950">
-                            <th className="border border-slate-300 p-2.5 text-left w-1/4">
+                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
                               Tiêu chí đánh giá
                             </th>
-                            <th className="border border-slate-300 p-2.5 text-left w-1/4">
+                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
                               Mức Tốt (8.0 – 10 điểm)
                             </th>
-                            <th className="border border-slate-300 p-2.5 text-left w-1/4">
+                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
                               Mức Đạt (5.0 – 7.9 điểm)
                             </th>
-                            <th className="border border-slate-300 p-2.5 text-left w-1/4">
+                            <th className="border border-slate-300 p-2.5 text-center w-1/4">
                               Cần cố gắng (&lt; 5.0 điểm)
                             </th>
                           </tr>
@@ -1475,12 +1478,12 @@ export const LessonPlanStudio: React.FC<Props> = ({
                         <tbody>
                           {lessonPlan.assessmentRubric.map((r, idx) => (
                             <tr key={idx} className="hover:bg-slate-50">
-                              <td className="border border-slate-300 p-2.5 font-bold">
+                              <td className="border border-slate-300 p-2.5 font-bold text-justify align-top leading-relaxed">
                                 {r.criteria}
                               </td>
-                              <td className="border border-slate-300 p-2.5">{r.levelGood}</td>
-                              <td className="border border-slate-300 p-2.5">{r.levelPass}</td>
-                              <td className="border border-slate-300 p-2.5">{r.levelNeedEffort}</td>
+                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">{r.levelGood}</td>
+                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">{r.levelPass}</td>
+                              <td className="border border-slate-300 p-2.5 text-justify align-top leading-relaxed">{r.levelNeedEffort}</td>
                             </tr>
                           ))}
                         </tbody>

@@ -365,7 +365,7 @@ const GeneratedTest: React.FC<Props> = ({
                         </div>
 
                         {displayInstruction && (
-                          <p className="text-xs sm:text-sm font-bold text-slate-800 italic">
+                          <p className="text-xs sm:text-sm font-bold text-slate-800 italic text-justify">
                             {displayInstruction}
                           </p>
                         )}
@@ -377,16 +377,16 @@ const GeneratedTest: React.FC<Props> = ({
                         )}
 
                         {q.passageText && (
-                          <div className="text-xs sm:text-sm text-slate-800 leading-relaxed font-serif whitespace-pre-line bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+                          <div className="text-xs sm:text-sm text-slate-800 leading-relaxed font-serif whitespace-pre-line text-justify bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
                             {q.passageText}
                           </div>
                         )}
                       </div>
                     )}
 
-                    <div className="text-base bg-slate-50/50 p-3.5 rounded-xl border border-slate-100">
+                    <div className="question-print-block text-base bg-slate-50/50 p-3.5 rounded-xl border border-slate-100">
                     <div className="flex items-start justify-between gap-2 mb-2">
-                      <div className="font-semibold text-slate-900 leading-relaxed">
+                      <div className="font-semibold text-slate-900 leading-relaxed text-justify flex-1">
                         Câu {index + 1}: <span className="font-normal text-slate-800"><MathText text={q.question} /></span>
                       </div>
                       {/* Badge if question has image */}
@@ -433,7 +433,7 @@ const GeneratedTest: React.FC<Props> = ({
                               }`}>
                                 {letter}.
                               </span>
-                              <span className="flex-1">
+                              <span className="flex-1 text-justify leading-relaxed">
                                 {optText ? <MathText text={optText} isOption /> : (!optImg ? '(Trống)' : '')}
                               </span>
                               {isCorrect && (
@@ -485,7 +485,7 @@ const GeneratedTest: React.FC<Props> = ({
                                 </p>
                               )}
                               {q.explanation && (
-                                <div className="flex items-start gap-1.5 text-slate-800">
+                                <div className="flex items-start gap-1.5 text-slate-800 text-justify">
                                   <span className="font-bold text-amber-900 flex-shrink-0">💡 Giải thích:</span>
                                   <span><MathText text={q.explanation} /></span>
                                 </div>
@@ -515,9 +515,9 @@ const GeneratedTest: React.FC<Props> = ({
             </h3>
             <div className="space-y-6">
               {test.trueFalseQuestions.map((q, index) => (
-                <div key={index} className="text-base bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+                <div key={index} className="question-print-block text-base bg-slate-50/50 p-4 rounded-xl border border-slate-200">
                   <div className="bg-white border border-slate-200 p-3.5 rounded-lg mb-3 shadow-xs">
-                    <div className="font-normal text-slate-800 leading-relaxed">
+                    <div className="font-normal text-slate-800 leading-relaxed text-justify">
                       <span className="font-bold text-slate-900 mr-1.5">Câu {index + 1 + mcCount}.</span>
                       <MathText text={q.scenario} />
                     </div>
@@ -533,7 +533,7 @@ const GeneratedTest: React.FC<Props> = ({
                       <div key={sIndex} className="flex items-start bg-white p-2.5 rounded-lg border border-slate-200 text-sm">
                         <span className="font-bold mr-2 text-sky-700">{String.fromCharCode(97 + sIndex)})</span>
                         <div className="flex-1">
-                          <div className="text-slate-800"><MathText text={s.statement} /></div>
+                          <div className="text-slate-800 text-justify leading-relaxed"><MathText text={s.statement} /></div>
                           {showAnswers && (
                             <div className="mt-1.5 space-y-1.5">
                               <p className={`font-bold text-xs ${s.answer ? 'text-emerald-700' : 'text-rose-600'}`}>
@@ -548,7 +548,7 @@ const GeneratedTest: React.FC<Props> = ({
                                     </p>
                                   )}
                                   {s.explanation && (
-                                    <div className="flex items-start gap-1 text-slate-800">
+                                    <div className="flex items-start gap-1 text-slate-800 text-justify">
                                       <span className="font-bold text-amber-900 flex-shrink-0">💡 Căn cứ SGK:</span>
                                       <span><MathText text={s.explanation} /></span>
                                     </div>
@@ -575,8 +575,8 @@ const GeneratedTest: React.FC<Props> = ({
             </h3>
             <div className="space-y-6">
               {test.essayQuestions.map((q, index) => (
-                <div key={index} className="text-base bg-slate-50/50 p-4 rounded-xl border border-slate-200">
-                  <div className="font-semibold mb-2 text-slate-900">
+                <div key={index} className="question-print-block text-base bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+                  <div className="font-semibold mb-2 text-slate-900 text-justify leading-relaxed">
                     Câu {index + 1 + mcCount + tfCount}: <span className="font-normal text-slate-800"><MathText text={q.question} /></span>
                   </div>
                   {/* Essay Diagram Image if present */}
@@ -588,7 +588,7 @@ const GeneratedTest: React.FC<Props> = ({
                   {showAnswers && (
                     <div className="mt-3 text-slate-700 bg-white p-3.5 rounded-lg border border-slate-200 text-sm shadow-xs">
                       <p className="font-bold text-sky-800 mb-1">Hướng dẫn chấm & Gợi ý đáp án SGK:</p>
-                      <div className="leading-relaxed text-slate-700"><MathText as="div" text={q.suggestedAnswer} /></div>
+                      <div className="leading-relaxed text-slate-700 text-justify"><MathText as="div" text={q.suggestedAnswer} /></div>
                     </div>
                   )}
                 </div>

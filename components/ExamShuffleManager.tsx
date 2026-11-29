@@ -1636,7 +1636,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
                               </div>
 
                               {displayInstruction && (
-                                <p className="text-xs sm:text-sm font-bold text-slate-800 italic">
+                                <p className="text-xs sm:text-sm font-bold text-slate-800 italic text-justify">
                                   {displayInstruction}
                                 </p>
                               )}
@@ -1648,16 +1648,16 @@ export const ExamShuffleManager: React.FC<Props> = ({
                               )}
 
                               {q.passageText && (
-                                <div className="text-xs sm:text-sm text-slate-800 leading-relaxed font-serif whitespace-pre-line bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+                                <div className="text-xs sm:text-sm text-slate-800 leading-relaxed font-serif whitespace-pre-line bg-white p-4 rounded-xl border border-slate-200 shadow-2xs text-justify">
                                   {q.passageText}
                                 </div>
                               )}
                             </div>
                           )}
 
-                          <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-indigo-300 transition-colors bg-white">
+                          <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-indigo-300 transition-colors bg-white question-print-block">
                             <div className="flex items-start justify-between gap-3 mb-3">
-                              <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug">
+                              <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug text-justify flex-1">
                                 <span className="text-indigo-700 mr-1.5">Câu {qIdx + 1}:</span>
                                 <MathText text={q.question} />
                               </div>
@@ -1699,7 +1699,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
                                       }`}>
                                         {letter}
                                       </span>
-                                      <span className="flex-1 pt-0.5"><MathText text={optText} isOption /></span>
+                                      <span className="flex-1 pt-0.5 text-justify"><MathText text={optText} isOption /></span>
                                       {isCorrect && (
                                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                                       )}
@@ -1718,7 +1718,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
                             {showAnswers && (q.explanation || q.textbookPage) && (
                               <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                                 {q.explanation && (
-                                  <div className="text-slate-600 flex-1">
+                                  <div className="text-slate-600 flex-1 text-justify">
                                     <span className="font-bold text-slate-800">Giải thích: </span>
                                     <MathText text={q.explanation} />
                                   </div>
@@ -1750,8 +1750,8 @@ export const ExamShuffleManager: React.FC<Props> = ({
                     {currentVariant.test.trueFalseQuestions.map((q, tfIdx) => {
                       const qNum = mcCount + tfIdx + 1;
                       return (
-                        <div key={tfIdx} className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white">
-                          <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug mb-3">
+                        <div key={tfIdx} className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white question-print-block">
+                          <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug mb-3 text-justify">
                             <span className="text-sky-700 mr-1.5">Câu {qNum}:</span>
                             <MathText text={q.scenario} />
                           </div>
@@ -1770,9 +1770,9 @@ export const ExamShuffleManager: React.FC<Props> = ({
                                   key={sIdx}
                                   className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-3 text-xs sm:text-sm"
                                 >
-                                  <div className="flex items-start gap-2">
-                                    <span className="font-bold text-slate-700 w-5">{char})</span>
-                                    <span className="text-slate-800"><MathText text={s.statement} /></span>
+                                  <div className="flex items-start gap-2 flex-1">
+                                    <span className="font-bold text-slate-700 w-5 shrink-0">{char})</span>
+                                    <span className="text-slate-800 text-justify flex-1"><MathText text={s.statement} /></span>
                                   </div>
 
                                   {showAnswers ? (
@@ -1806,8 +1806,8 @@ export const ExamShuffleManager: React.FC<Props> = ({
                     {currentVariant.test.essayQuestions.map((q, esIdx) => {
                       const qNum = mcCount + tfCount + esIdx + 1;
                       return (
-                        <div key={esIdx} className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white">
-                          <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug mb-2">
+                        <div key={esIdx} className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white question-print-block">
+                          <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug mb-2 text-justify">
                             <span className="text-amber-700 mr-1.5">Câu {qNum}:</span>
                             <MathText text={q.question} />
                           </div>
@@ -1821,7 +1821,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
                           {showAnswers && q.suggestedAnswer && (
                             <div className="mt-3 p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900">
                               <span className="font-bold block mb-1">Đáp án gợi ý:</span>
-                              <MathText as="div" text={q.suggestedAnswer} className="whitespace-pre-wrap font-sans text-xs" />
+                              <MathText as="div" text={q.suggestedAnswer} className="whitespace-pre-wrap font-sans text-xs text-justify" />
                             </div>
                           )}
                         </div>

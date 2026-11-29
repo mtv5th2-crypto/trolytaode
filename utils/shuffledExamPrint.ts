@@ -199,13 +199,13 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
             }
 
             passageBlock = `
-              <div class="passage-box" style="margin: 16px 0 14px 0; padding: 12px 14px; background: #f8fafc; border: 1.5px solid #94a3b8; border-radius: 6px; font-size: 13px; line-height: 1.55;">
+              <div class="passage-box" style="margin: 16px 0 14px 0; padding: 12px 14px; background: #f8fafc; border: 1.5px solid #94a3b8; border-radius: 6px; font-size: 13px; line-height: 1.55; text-align: justify;">
                 <div style="font-weight: bold; font-size: 11px; text-transform: uppercase; color: #1e3a8a; background: #e0e7ff; display: inline-block; padding: 3px 8px; border-radius: 4px; margin-bottom: 8px; letter-spacing: 0.5px;">
                   📌 CHÚ THÍCH: ĐOẠN VĂN ĐỀ BÀI (Dùng cho Câu ${startQ} đến Câu ${endQ})
                 </div>
-                ${displayInstruction ? `<div style="font-style: italic; font-weight: bold; margin-bottom: 8px; color: #1e293b;">${escapeHtml(displayInstruction)}</div>` : ''}
+                ${displayInstruction ? `<div style="font-style: italic; font-weight: bold; margin-bottom: 8px; color: #1e293b; text-align: justify;">${escapeHtml(displayInstruction)}</div>` : ''}
                 ${q.passageTitle ? `<div style="text-align: center; font-weight: bold; font-size: 14px; margin-bottom: 8px; text-transform: uppercase; color: #0f172a;">${escapeHtml(q.passageTitle)}</div>` : ''}
-                ${q.passageText ? `<div style="white-space: pre-line; color: #1e293b; font-family: 'Times New Roman', serif; font-size: 13.5px; background: #ffffff; padding: 10px; border: 1px solid #cbd5e1; border-radius: 4px;">${escapeHtml(q.passageText)}</div>` : ''}
+                ${q.passageText ? `<div style="white-space: pre-line; color: #1e293b; font-family: 'Times New Roman', serif; font-size: 13.5px; background: #ffffff; padding: 10px; border: 1px solid #cbd5e1; border-radius: 4px; text-align: justify;">${escapeHtml(q.passageText)}</div>` : ''}
               </div>
             `;
           }
@@ -514,8 +514,8 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
   <title>${escapeHtml(pageTitle)}</title>
   <style>
     @page {
-      size: A4;
-      margin: 15mm 15mm 15mm 15mm;
+      size: A4 portrait;
+      margin: 15mm 15mm 15mm 20mm;
     }
     * {
       box-sizing: border-box;
@@ -530,6 +530,7 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
       margin: 0;
       padding: 0;
       background: #fff;
+      text-align: justify;
     }
     .exam-page {
       position: relative;
@@ -600,11 +601,13 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
     .question-item {
       margin-bottom: 12px;
       page-break-inside: avoid;
+      text-align: justify;
     }
     .q-title {
       font-size: 12pt;
       margin-bottom: 4px;
       text-align: justify;
+      text-justify: inter-word;
     }
     .options-grid {
       display: grid;
@@ -614,6 +617,8 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
     }
     .opt {
       font-size: 11.5pt;
+      text-align: justify;
+      text-justify: inter-word;
     }
     .tf-statements {
       padding-left: 14px;

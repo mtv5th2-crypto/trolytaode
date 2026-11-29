@@ -9,6 +9,7 @@ import {
   TableCell,
   WidthType,
   BorderStyle,
+  VerticalAlign,
 } from 'docx';
 import { LessonPlan5512 } from '../types';
 
@@ -30,6 +31,13 @@ const NO_BORDERS = {
   insideVertical: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
 };
 
+const CELL_PADDING = {
+  top: 90,
+  bottom: 90,
+  left: 130,
+  right: 130,
+};
+
 function createMultiLineParagraphs(
   text: string,
   options?: { boldPrefix?: string; indentLeft?: number; italic?: boolean }
@@ -38,6 +46,7 @@ function createMultiLineParagraphs(
   if (!raw) {
     return [
       new Paragraph({
+        alignment: AlignmentType.BOTH,
         children: [new TextRun({ text: ' ', font: 'Times New Roman', size: 26 })],
       }),
     ];
@@ -65,7 +74,8 @@ function createMultiLineParagraphs(
     );
     return new Paragraph({
       children: runs,
-      spacing: { after: 100, line: 320 },
+      alignment: AlignmentType.BOTH,
+      spacing: { after: 90, line: 288 },
       indent: options?.indentLeft ? { left: options.indentLeft } : undefined,
     });
   });
@@ -240,7 +250,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   (plan.objectives?.knowledge || []).forEach((k) => {
     children.push(
       new Paragraph({
-        spacing: { after: 80, line: 320 },
+        alignment: AlignmentType.BOTH,
+        spacing: { after: 80, line: 288 },
         indent: { left: 360 },
         children: [
           new TextRun({
@@ -284,7 +295,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   (plan.objectives?.generalCompetencies || []).forEach((item) => {
     children.push(
       new Paragraph({
-        spacing: { after: 80, line: 320 },
+        alignment: AlignmentType.BOTH,
+        spacing: { after: 80, line: 288 },
         indent: { left: 420 },
         children: [
           new TextRun({
@@ -322,7 +334,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   (plan.objectives?.informaticsCompetencies || []).forEach((item) => {
     children.push(
       new Paragraph({
-        spacing: { after: 80, line: 320 },
+        alignment: AlignmentType.BOTH,
+        spacing: { after: 80, line: 288 },
         indent: { left: 420 },
         children: [
           new TextRun({
@@ -410,30 +423,45 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               new TableRow({
                 children: [
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
                         alignment: AlignmentType.CENTER,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: nls.code, bold: true, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
                   }),
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: nls.domain, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
                   }),
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: nls.indicator, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
                   }),
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: nls.applicationInLesson, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
@@ -474,6 +502,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
             children: [
               new TableCell({
                 width: { size: 22, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -483,6 +512,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               }),
               new TableCell({
                 width: { size: 26, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -492,6 +522,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               }),
               new TableCell({
                 width: { size: 27, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -501,6 +532,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               }),
               new TableCell({
                 width: { size: 25, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -515,29 +547,45 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               new TableRow({
                 children: [
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: ai.competencyArea, bold: true, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
                   }),
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: ai.learningObjective, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
                   }),
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: ai.aiToolAndMethod, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
                   }),
                   new TableCell({
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
                     children: [
                       new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
                         children: [new TextRun({ text: ai.ethicalAndSafetyNote, font: 'Times New Roman', size: 24 })],
                       }),
                     ],
@@ -568,7 +616,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   (plan.objectives?.qualities || []).forEach((q) => {
     children.push(
       new Paragraph({
-        spacing: { after: 80, line: 320 },
+        alignment: AlignmentType.BOTH,
+        spacing: { after: 80, line: 288 },
         indent: { left: 360 },
         children: [
           new TextRun({
@@ -616,7 +665,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   (plan.equipmentAndMaterials?.teacherPreparation || []).forEach((item) => {
     children.push(
       new Paragraph({
-        spacing: { after: 70, line: 320 },
+        alignment: AlignmentType.BOTH,
+        spacing: { after: 70, line: 288 },
         indent: { left: 360 },
         children: [new TextRun({ text: `- ${item}`, font: 'Times New Roman', size: 26 })],
       })
@@ -640,7 +690,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   (plan.equipmentAndMaterials?.studentPreparation || []).forEach((item) => {
     children.push(
       new Paragraph({
-        spacing: { after: 70, line: 320 },
+        alignment: AlignmentType.BOTH,
+        spacing: { after: 70, line: 288 },
         indent: { left: 360 },
         children: [new TextRun({ text: `- ${item}`, font: 'Times New Roman', size: 26 })],
       })
@@ -701,6 +752,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
             children: [
               new TableCell({
                 width: { size: 58, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -717,6 +769,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               }),
               new TableCell({
                 width: { size: 42, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -736,6 +789,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
           new TableRow({
             children: [
               new TableCell({
+                margins: CELL_PADDING,
+                verticalAlign: VerticalAlign.TOP,
                 children: [
                   ...createMultiLineParagraphs(act.implementation?.step1TransferTask || '', {
                     boldPrefix: '* Bước 1: Chuyển giao nhiệm vụ:',
@@ -752,6 +807,8 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
                 ],
               }),
               new TableCell({
+                margins: CELL_PADDING,
+                verticalAlign: VerticalAlign.TOP,
                 children: [
                   ...createMultiLineParagraphs(act.product || '', {
                     boldPrefix: '1. Nội dung / Sản phẩm cốt lõi:',
@@ -793,6 +850,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
             children: [
               new TableCell({
                 width: { size: 25, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -802,6 +860,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               }),
               new TableCell({
                 width: { size: 25, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -811,6 +870,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               }),
               new TableCell({
                 width: { size: 25, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -820,6 +880,7 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               }),
               new TableCell({
                 width: { size: 25, type: WidthType.PERCENTAGE },
+                margins: CELL_PADDING,
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
@@ -834,16 +895,48 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
               new TableRow({
                 children: [
                   new TableCell({
-                    children: [new Paragraph({ children: [new TextRun({ text: r.criteria, bold: true, font: 'Times New Roman', size: 24 })] })],
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
+                    children: [
+                      new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
+                        children: [new TextRun({ text: r.criteria, bold: true, font: 'Times New Roman', size: 24 })],
+                      }),
+                    ],
                   }),
                   new TableCell({
-                    children: [new Paragraph({ children: [new TextRun({ text: r.levelGood, font: 'Times New Roman', size: 24 })] })],
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
+                    children: [
+                      new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
+                        children: [new TextRun({ text: r.levelGood, font: 'Times New Roman', size: 24 })],
+                      }),
+                    ],
                   }),
                   new TableCell({
-                    children: [new Paragraph({ children: [new TextRun({ text: r.levelPass, font: 'Times New Roman', size: 24 })] })],
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
+                    children: [
+                      new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
+                        children: [new TextRun({ text: r.levelPass, font: 'Times New Roman', size: 24 })],
+                      }),
+                    ],
                   }),
                   new TableCell({
-                    children: [new Paragraph({ children: [new TextRun({ text: r.levelNeedEffort, font: 'Times New Roman', size: 24 })] })],
+                    margins: CELL_PADDING,
+                    verticalAlign: VerticalAlign.TOP,
+                    children: [
+                      new Paragraph({
+                        alignment: AlignmentType.BOTH,
+                        spacing: { line: 276 },
+                        children: [new TextRun({ text: r.levelNeedEffort, font: 'Times New Roman', size: 24 })],
+                      }),
+                    ],
                   }),
                 ],
               })
@@ -903,9 +996,37 @@ export async function generateLessonPlan5512Docx(plan: LessonPlan5512): Promise<
   );
 
   const doc = new Document({
+    styles: {
+      default: {
+        document: {
+          run: {
+            font: 'Times New Roman',
+            size: 26, // 13pt
+          },
+          paragraph: {
+            spacing: {
+              line: 288, // 1.2 line spacing
+            },
+          },
+        },
+      },
+    },
     sections: [
       {
-        properties: {},
+        properties: {
+          page: {
+            size: {
+              width: 11906, // A4 width (twips)
+              height: 16838, // A4 height (twips)
+            },
+            margin: {
+              top: 851, // 1.5cm
+              right: 851, // 1.5cm
+              bottom: 851, // 1.5cm
+              left: 1134, // 2.0cm (Chuẩn lề trái đóng gáy KHBD)
+            },
+          },
+        },
         children,
       },
     ],

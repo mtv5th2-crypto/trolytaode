@@ -186,11 +186,13 @@ async function buildDocxRichContentBlocks(
         indent?: { left?: number; right?: number };
         spacingAfter?: number;
         border?: any;
+        alignment?: (typeof AlignmentType)[keyof typeof AlignmentType];
     }
 ): Promise<(Paragraph | Table)[]> {
     const segments = parseCodeSegments(text || '', { isAnswerOption: Boolean(opts?.isAnswerOption) });
     const blocks: (Paragraph | Table)[] = [];
     let currentRuns: (TextRun | ImageRun)[] = [...(opts?.prefixRuns || [])];
+    const paragraphAlignment = opts?.alignment ?? AlignmentType.BOTH;
 
     const flushCurrentRuns = (isLast = false) => {
         if (isLast && opts?.suffixRuns?.length) {
@@ -200,9 +202,10 @@ async function buildDocxRichContentBlocks(
         blocks.push(
             new Paragraph({
                 children: currentRuns,
+                alignment: paragraphAlignment,
                 indent: opts?.indent,
                 border: opts?.border,
-                spacing: { after: isLast ? (opts?.spacingAfter ?? 120) : 80 },
+                spacing: { after: isLast ? (opts?.spacingAfter ?? 120) : 80, line: 276 },
             })
         );
         currentRuns = [];
@@ -287,9 +290,10 @@ async function buildDocxRichContentBlocks(
         blocks.push(
             new Paragraph({
                 children: [...(opts?.prefixRuns || []), new TextRun({ text: '' }), ...(opts?.suffixRuns || [])],
+                alignment: paragraphAlignment,
                 indent: opts?.indent,
                 border: opts?.border,
-                spacing: { after: opts?.spacingAfter ?? 120 },
+                spacing: { after: opts?.spacingAfter ?? 120, line: 276 },
             })
         );
     }
@@ -666,7 +670,7 @@ export const generateDocx = async (test: Test): Promise<Blob> => {
                         top: 851, // 1.5cm
                         right: 851, // 1.5cm
                         bottom: 851, // 1.5cm
-                        left: 851, // 1.5cm
+                        left: 1134, // 2.0cm (Chuẩn lề trái đóng ghim/in ấn)
                     },
                 },
             },
@@ -733,6 +737,7 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
             children: paragraphs.length > 0 ? paragraphs : [new Paragraph({ text: "" })],
             width: { size: widthPct, type: WidthType.PERCENTAGE },
             borders: cellBorder,
+            margins: { top: 60, bottom: 60, left: 90, right: 90 },
         });
     };
 
@@ -969,11 +974,13 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
         if (r.outcomes.knowledge && r.outcomes.knowledge.length > 0) {
             outcomeParagraphs.push(new Paragraph({
                 children: [new TextRun({ text: "Nhận biết:", bold: true, size: 16 })],
+                alignment: AlignmentType.BOTH,
                 spacing: { after: 40 },
             }));
             r.outcomes.knowledge.forEach(k => {
                 outcomeParagraphs.push(new Paragraph({
                     children: [new TextRun({ text: `– ${k}`, size: 15 })],
+                    alignment: AlignmentType.BOTH,
                     spacing: { after: 40 },
                 }));
             });
@@ -981,11 +988,13 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
         if (r.outcomes.comprehension && r.outcomes.comprehension.length > 0) {
             outcomeParagraphs.push(new Paragraph({
                 children: [new TextRun({ text: "Thông hiểu:", bold: true, size: 16 })],
+                alignment: AlignmentType.BOTH,
                 spacing: { before: 60, after: 40 },
             }));
             r.outcomes.comprehension.forEach(c => {
                 outcomeParagraphs.push(new Paragraph({
                     children: [new TextRun({ text: `– ${c}`, size: 15 })],
+                    alignment: AlignmentType.BOTH,
                     spacing: { after: 40 },
                 }));
             });
@@ -993,11 +1002,13 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
         if (r.outcomes.application && r.outcomes.application.length > 0) {
             outcomeParagraphs.push(new Paragraph({
                 children: [new TextRun({ text: "Vận dụng:", bold: true, size: 16 })],
+                alignment: AlignmentType.BOTH,
                 spacing: { before: 60, after: 40 },
             }));
             r.outcomes.application.forEach(a => {
                 outcomeParagraphs.push(new Paragraph({
                     children: [new TextRun({ text: `– ${a}`, size: 15 })],
+                    alignment: AlignmentType.BOTH,
                     spacing: { after: 40 },
                 }));
             });
@@ -1162,9 +1173,9 @@ const A4_PAGE_PROPERTIES = {
         },
         margin: {
             top: 851, // 1.5cm
-            right: 851,
-            bottom: 851,
-            left: 851,
+            right: 851, // 1.5cm
+            bottom: 851, // 1.5cm
+            left: 1134, // 2.0cm
         },
     },
 };
