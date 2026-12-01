@@ -43,7 +43,7 @@ export const ChangePasswordModal: React.FC<Props> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  if (!isOpen || authService.isStudent(activeUser)) return null;
 
   const handleReset = () => {
     setOldPassword('');

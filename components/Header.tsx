@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, UserCheck, ShieldCheck, LogOut, UserPlus, Users, GraduationCap, BookOpen } from 'lucide-react';
 import { User } from '../types';
+import { authService } from '../services/authService';
 
 interface Props {
   currentView: 'generator' | 'admin' | 'student';
   onSelectView: (view: 'generator' | 'admin') => void;
   onEnterExamCode?: (code: string) => void;
   totalSubmissions?: number;
-  creationMode?: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan';
-  onSelectCreationMode?: (mode: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan') => void;
+  creationMode?: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'student_practice';
+  onSelectCreationMode?: (mode: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'student_practice') => void;
   currentUser?: User | null;
   onOpenUserManagement?: (tab?: 'create_teacher' | 'teachers_list' | 'profile' | 'login') => void;
   onOpenChangePassword?: () => void;
@@ -29,6 +30,7 @@ const Header: React.FC<Props> = ({
 }) => {
   const [showCodeModal, setShowCodeModal] = useState(false);
   const [inputCode, setInputCode] = useState('');
+  const isStudentAccount = authService.isStudent(currentUser);
 
   const handleSubmitCode = (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,6 +50,7 @@ const Header: React.FC<Props> = ({
   };
 
   const handleOpenTnThpt = () => {
+    if (isStudentAccount) return;
     if (onSelectCreationMode) {
       onSelectCreationMode('tn_thpt');
     }
@@ -55,13 +58,25 @@ const Header: React.FC<Props> = ({
   };
 
   const handleOpenGenerator = () => {
-    if (onSelectCreationMode && (creationMode === 'shuffle' || creationMode === 'tn_thpt' || creationMode === 'lesson_plan')) {
+    if (isStudentAccount) {
+      if (onSelectCreationMode) onSelectCreationMode('student_practice');
+      onSelectView('generator');
+      return;
+    }
+    if (
+      onSelectCreationMode &&
+      (creationMode === 'shuffle' ||
+        creationMode === 'tn_thpt' ||
+        creationMode === 'lesson_plan' ||
+        creationMode === 'student_practice')
+    ) {
       onSelectCreationMode('ai');
     }
     onSelectView('generator');
   };
 
   const handleOpenShuffle = () => {
+    if (isStudentAccount) return;
     if (onSelectCreationMode) {
       onSelectCreationMode('shuffle');
     }
@@ -69,11 +84,20 @@ const Header: React.FC<Props> = ({
   };
 
   const handleOpenLessonPlan = () => {
+    if (isStudentAccount) return;
     if (onSelectCreationMode) {
       onSelectCreationMode('lesson_plan');
     }
     onSelectView('generator');
   };
+
+  const roleText = currentUser
+    ? currentUser.role === 'admin'
+      ? `Quản trị viên: ${currentUser.fullName}`
+      : isStudentAccount
+      ? `Học sinh: ${currentUser.fullName}`
+      : `Giáo viên: ${currentUser.fullName}`
+    : 'Giáo Viên: Mai Thanh Vũ';
 
   return (
     <>
@@ -91,21 +115,23 @@ const Header: React.FC<Props> = ({
                   TRỢ LÝ TẠO ĐỀ & THI ONLINE
                 </h1>
                 <p className="text-[11px] text-sky-700 font-semibold flex items-center gap-1.5 truncate">
-                  <span className="truncate">{currentUser ? `${currentUser.role === 'admin' ? 'Quản trị viên' : 'Giáo viên'}: ${currentUser.fullName}` : 'Giáo Viên: Mai Thanh Vũ'}</span>
+                  <span className="truncate">{roleText}</span>
                 </p>
               </div>
             </div>
 
             {/* Mobile Quick Enter Exam & Logout */}
             <div className="flex lg:hidden items-center gap-1.5 shrink-0">
-              <button
-                onClick={() => setShowCodeModal(true)}
-                className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-sm"
-                title="Vào phòng thi học sinh"
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-                <span>Vào thi</span>
-              </button>
+              {!isStudentAccount && (
+                <button
+                  onClick={() => setShowCodeModal(true)}
+                  className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-sm"
+                  title="Vào phòng thi học sinh"
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  <span>Vào thi</span>
+                </button>
+              )}
               {currentUser && onLogout && (
                 <button
                   onClick={onLogout}
@@ -118,86 +144,103 @@ const Header: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Navigation buttons & Account controls (100% feature parity on Mobile & Desktop) */}
+          {/* Navigation buttons & Account controls */}
           <div className="flex items-center justify-between lg:justify-end gap-2 flex-wrap">
-            <nav className="flex items-center bg-slate-100 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar gap-0.5">
-              <button
-                onClick={handleOpenTnThpt}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  currentView === 'generator' && creationMode === 'tn_thpt'
-                    ? 'bg-white text-amber-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Tạo đề và luyện thi Tốt nghiệp THPT chuẩn cấu trúc Bộ GD&ĐT"
-              >
-                <GraduationCap className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                <span>TN THPT</span>
-              </button>
+            {isStudentAccount ? (
+              <nav className="flex items-center bg-slate-100 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar gap-0.5">
+                <button
+                  onClick={handleOpenGenerator}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 bg-white text-sky-700 shadow-xs"
+                >
+                  Soạn đề
+                </button>
+              </nav>
+            ) : (
+              <nav className="flex items-center bg-slate-100 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar gap-0.5">
+                <button
+                  onClick={handleOpenTnThpt}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    currentView === 'generator' && creationMode === 'tn_thpt'
+                      ? 'bg-white text-amber-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Tạo đề và luyện thi Tốt nghiệp THPT chuẩn cấu trúc Bộ GD&ĐT"
+                >
+                  <GraduationCap className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span>TN THPT</span>
+                </button>
 
-              <button
-                onClick={handleOpenGenerator}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                  currentView === 'generator' && creationMode !== 'shuffle' && creationMode !== 'tn_thpt' && creationMode !== 'lesson_plan'
-                    ? 'bg-white text-sky-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Soạn đề
-              </button>
+                <button
+                  onClick={handleOpenGenerator}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 ${
+                    currentView === 'generator' &&
+                    creationMode !== 'shuffle' &&
+                    creationMode !== 'tn_thpt' &&
+                    creationMode !== 'lesson_plan' &&
+                    creationMode !== 'student_practice'
+                      ? 'bg-white text-sky-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Soạn đề
+                </button>
 
-              <button
-                onClick={handleOpenShuffle}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  currentView === 'generator' && creationMode === 'shuffle'
-                    ? 'bg-white text-purple-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Shuffle className="h-3.5 w-3.5 text-purple-600 shrink-0" />
-                <span>Trộn đề</span>
-              </button>
+                <button
+                  onClick={handleOpenShuffle}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    currentView === 'generator' && creationMode === 'shuffle'
+                      ? 'bg-white text-purple-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Shuffle className="h-3.5 w-3.5 text-purple-600 shrink-0" />
+                  <span>Trộn đề</span>
+                </button>
 
-              <button
-                onClick={handleOpenLessonPlan}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  currentView === 'generator' && creationMode === 'lesson_plan'
-                    ? 'bg-white text-teal-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Soạn Kế hoạch bài dạy Tin học 10, 11, 12 theo mẫu Công văn 5512, tích hợp Năng lực số CV 3456 và AI CV 2422"
-              >
-                <BookOpen className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-                <span>Kế hoạch bài dạy</span>
-              </button>
+                <button
+                  onClick={handleOpenLessonPlan}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    currentView === 'generator' && creationMode === 'lesson_plan'
+                      ? 'bg-white text-teal-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Soạn Kế hoạch bài dạy Tin học 10, 11, 12 theo mẫu Công văn 5512, tích hợp Năng lực số CV 3456 và AI CV 2422"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                  <span>Kế hoạch bài dạy</span>
+                </button>
 
-              <button
-                onClick={() => onSelectView('admin')}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  currentView === 'admin'
-                    ? 'bg-white text-sky-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <BarChart3 className="h-3.5 w-3.5 shrink-0" />
-                <span>Quản lý thi & Kết quả</span>
-                {typeof totalSubmissions === 'number' && totalSubmissions > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
-                    {totalSubmissions}
-                  </span>
-                )}
-              </button>
-            </nav>
+                <button
+                  onClick={() => onSelectView('admin')}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    currentView === 'admin'
+                      ? 'bg-white text-sky-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Quản lý thi & Kết quả</span>
+                  {typeof totalSubmissions === 'number' && totalSubmissions > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
+                      {totalSubmissions}
+                    </span>
+                  )}
+                </button>
+              </nav>
+            )}
 
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
               {/* Desktop Quick Enter Exam for Student */}
-              <button
-                onClick={() => setShowCodeModal(true)}
-                className="hidden lg:flex px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition items-center gap-1.5 shadow-sm"
-                title="Vào phòng thi học sinh (Nhập mã hoặc vào trực tiếp)"
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-                <span>Phòng thi học sinh</span>
-              </button>
+              {!isStudentAccount && (
+                <button
+                  onClick={() => setShowCodeModal(true)}
+                  className="hidden lg:flex px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition items-center gap-1.5 shadow-sm"
+                  title="Vào phòng thi học sinh (Nhập mã hoặc vào trực tiếp)"
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  <span>Phòng thi học sinh</span>
+                </button>
+              )}
 
               {/* Admin: Các nút chức năng Danh sách tài khoản, Tạo tài khoản và Đổi mật khẩu */}
               {currentUser?.role === 'admin' ? (
@@ -213,7 +256,7 @@ const Header: React.FC<Props> = ({
                   <button
                     onClick={() => onOpenUserManagement && onOpenUserManagement('create_teacher')}
                     className="px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border bg-amber-50/90 border-amber-300 text-amber-900 hover:bg-amber-100 shadow-2xs"
-                    title="Tạo tài khoản giáo viên mới"
+                    title="Tạo tài khoản giáo viên hoặc học sinh mới"
                   >
                     <UserPlus className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-600 flex-shrink-0" />
                     <span className="font-bold">Tạo TK</span>
@@ -236,7 +279,7 @@ const Header: React.FC<Props> = ({
                   <LogIn className="h-4 w-4 text-slate-600 flex-shrink-0" />
                   <span className="font-bold">Đăng nhập</span>
                 </button>
-              ) : (
+              ) : !isStudentAccount ? (
                 <button
                   onClick={onOpenChangePassword}
                   className="px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border bg-white border-slate-300 text-slate-700 hover:bg-slate-50 shadow-2xs"
@@ -245,7 +288,7 @@ const Header: React.FC<Props> = ({
                   <KeyRound className="h-3.5 w-3.5 text-slate-600 flex-shrink-0" />
                   <span className="font-bold">Đổi MK</span>
                 </button>
-              )}
+              ) : null}
 
               {/* Desktop Logout Button */}
               {currentUser && onLogout && (

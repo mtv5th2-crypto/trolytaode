@@ -59,7 +59,8 @@ export const UserManagementModal: React.FC<Props> = ({
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
 
-  // Add teacher form state
+  // Add teacher / student account form state
+  const [newRole, setNewRole] = useState<'teacher' | 'student'>('teacher');
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('123');
   const [newFullName, setNewFullName] = useState('');
@@ -145,13 +146,19 @@ export const UserManagementModal: React.FC<Props> = ({
     }
   };
 
-  const handleQuickLogin = async (role: 'admin' | 'teacher', teacherUser?: User) => {
+  const handleQuickLogin = async (role: 'admin' | 'teacher' | 'student', targetUser?: User) => {
     try {
       setLoginLoading(true);
       setLoginError(null);
-      const user = authService.quickSwitchUser(role, teacherUser);
+      const user = authService.quickSwitchUser(role, targetUser);
       onUserChanged(user);
-      showNotification(`Đã chuyển sang vai trò: ${user.fullName} (${user.role === 'admin' ? 'Quản trị viên' : 'Giáo viên'})`);
+      const roleLabel =
+        user.role === 'admin'
+          ? 'Quản trị viên'
+          : user.role === 'student'
+          ? 'Học sinh Ôn luyện'
+          : 'Giáo viên';
+      showNotification(`Đã chuyển sang vai trò: ${user.fullName} (${roleLabel})`);
       await loadUsersList();
       if (user.role === 'admin') {
         setActiveTab('teachers_list');
@@ -193,6 +200,7 @@ export const UserManagementModal: React.FC<Props> = ({
         email: newEmail.trim() || undefined,
         phone: newPhone.trim() || undefined,
         subject: newSubject.trim() || undefined,
+        role: newRole,
       });
 
       // Immediately append to local list
@@ -302,9 +310,27 @@ export const UserManagementModal: React.FC<Props> = ({
     }
   };
 
+  const handleUpdateUserRole = async (user: User, newRoleVal: UserRole) => {
+    if (user.isRoot || user.role === 'admin') return;
+    try {
+      const updated = await authService.updateUser(user.id, { role: newRoleVal });
+      setUsers(prev => prev.map(u => (u.id === user.id ? { ...u, ...updated, role: newRoleVal } : u)));
+      if (currentUser && currentUser.id === user.id) {
+        onUserChanged({ ...currentUser, ...updated, role: newRoleVal });
+      }
+      showNotification(
+        `Đã chuyển quyền tài khoản "${user.fullName}" sang: ${
+          newRoleVal === 'student' ? 'Học sinh (Chỉ thấy thẻ Soạn đề & tự ôn luyện)' : 'Giáo viên bộ môn'
+        }`
+      );
+    } catch (err: any) {
+      showNotification(err.message || 'Không thể cập nhật quyền tài khoản.', 'error');
+    }
+  };
+
   if (!isOpen) return null;
 
-  const teachersList = users.filter(u => u.role === 'teacher');
+  const teachersList = users.filter(u => u.role === 'teacher' || u.role === 'student');
   const activeTeachersCount = teachersList.filter(t => t.isActive).length;
 
   const filteredTeachers = teachersList.filter(t => {
@@ -334,9 +360,15 @@ export const UserManagementModal: React.FC<Props> = ({
                   <span className={`text-[10px] uppercase font-black px-2 py-0.5 rounded-full ${
                     currentUser.role === 'admin' 
                       ? 'bg-amber-400 text-slate-900' 
+                      : authService.isStudent(currentUser)
+                      ? 'bg-purple-400 text-slate-950'
                       : 'bg-emerald-400 text-slate-900'
                   }`}>
-                    {currentUser.role === 'admin' ? 'Quản Trị Viên' : 'Giáo Viên'}
+                    {currentUser.role === 'admin'
+                      ? 'Quản Trị Viên'
+                      : authService.isStudent(currentUser)
+                      ? 'Học Sinh'
+                      : 'Giáo Viên'}
                   </span>
                 )}
               </h2>
@@ -460,10 +492,10 @@ export const UserManagementModal: React.FC<Props> = ({
                   </div>
                   <div className="flex-1 min-w-0">
                     <h3 className="font-bold text-slate-900 text-sm">
-                      Tạo Tài Khoản Giáo Viên Mới
+                      Tạo Tài Khoản Giáo Viên / Học Sinh Mới
                     </h3>
                     <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                      Điền thông tin bên dưới để cấp tài khoản cho giáo viên bộ môn. Tài khoản sau khi tạo sẽ được <strong>lưu vĩnh viễn vào hệ thống</strong> và giáo viên có thể đăng nhập ngay để tạo đề thi.
+                      Điền thông tin bên dưới để cấp tài khoản cho giáo viên hoặc học sinh. Tài khoản Học sinh khi đăng nhập sẽ <strong>chỉ hiển thị duy nhất thẻ chức năng &quot;Soạn đề&quot;</strong> để tự ôn luyện.
                     </p>
                   </div>
                 </div>
@@ -478,14 +510,55 @@ export const UserManagementModal: React.FC<Props> = ({
 
               <form onSubmit={handleCreateTeacher} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4 text-xs">
                 <div>
+                  <label className="block font-bold text-slate-700 mb-1.5">
+                    Loại tài khoản (Phân quyền): <span className="text-red-500">*</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setNewRole('teacher')}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        newRole === 'teacher'
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-950 ring-1 ring-emerald-400'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">Giáo viên bộ môn</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        Soạn đề, trộn đề, soạn KHBD 5512, mở phòng thi &amp; quản lý kết quả
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewRole('student')}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        newRole === 'student'
+                          ? 'bg-purple-50 border-purple-500 text-purple-950 ring-1 ring-purple-400'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">Học sinh (Chỉ thấy thẻ Soạn đề)</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        Chỉ thấy thẻ &quot;Soạn đề&quot; để tạo câu hỏi ôn luyện theo khối lớp, chủ đề, bài học, dạng câu, số câu, mức độ, thời gian
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Họ và tên giáo viên: <span className="text-red-500">*</span>
+                    {newRole === 'student' ? 'Họ và tên học sinh:' : 'Họ và tên giáo viên:'}{' '}
+                    <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={newFullName}
                     onChange={(e) => setNewFullName(e.target.value)}
-                    placeholder="Ví dụ: Thầy Hoàng Văn Nam hoặc Cô Trần Thị Mai"
+                    placeholder={
+                      newRole === 'student'
+                        ? 'Ví dụ: Em Nguyễn Văn An - Lớp 12A1'
+                        : 'Ví dụ: Thầy Hoàng Văn Nam hoặc Cô Trần Thị Mai'
+                    }
                     className="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                     required
                     autoFocus
@@ -607,7 +680,7 @@ export const UserManagementModal: React.FC<Props> = ({
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
                     <Users className="w-4 h-4 text-sky-600" />
-                    <span>Danh sách tài khoản giáo viên hiện có ({teachersList.length})</span>
+                    <span>Danh sách tài khoản hiện có ({teachersList.length})</span>
                   </h4>
                   <button
                     type="button"
@@ -658,7 +731,7 @@ export const UserManagementModal: React.FC<Props> = ({
                     </span>
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Quản trị viên (1) • Giáo viên bộ môn ({teachersList.length}) • Đang hoạt động ({activeTeachersCount})
+                    Quản trị viên (1) • Giáo viên &amp; Học sinh ({teachersList.length}) • Đang hoạt động ({activeTeachersCount})
                   </p>
                 </div>
 
@@ -679,7 +752,7 @@ export const UserManagementModal: React.FC<Props> = ({
                     className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
                   >
                     <UserPlus className="w-4 h-4" />
-                    <span>+ Thêm giáo viên</span>
+                    <span>+ Thêm tài khoản</span>
                   </button>
                 </div>
               </div>
@@ -755,7 +828,7 @@ export const UserManagementModal: React.FC<Props> = ({
               {/* TEACHERS LIST */}
               <div className="space-y-2.5">
                 <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                  <span>Danh sách Giáo viên bộ môn ({filteredTeachers.length}):</span>
+                  <span>Danh sách Giáo viên &amp; Học sinh ({filteredTeachers.length}):</span>
                   {searchQuery && (
                     <span className="text-[11px] text-slate-500 font-normal">
                       Khớp với từ khóa "{searchQuery}"
@@ -769,7 +842,7 @@ export const UserManagementModal: React.FC<Props> = ({
                       <Users className="w-6 h-6" />
                     </div>
                     <p className="text-xs text-slate-500">
-                      {searchQuery ? 'Không tìm thấy giáo viên nào khớp với từ khóa.' : 'Chưa có tài khoản giáo viên nào được tạo.'}
+                      {searchQuery ? 'Không tìm thấy tài khoản nào khớp với từ khóa.' : 'Chưa có tài khoản nào được tạo.'}
                     </p>
                     <button
                       type="button"
@@ -777,13 +850,14 @@ export const UserManagementModal: React.FC<Props> = ({
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition inline-flex items-center gap-1.5"
                     >
                       <UserPlus className="w-4 h-4" />
-                      <span>+ Thêm tài khoản giáo viên đầu tiên</span>
+                      <span>+ Thêm tài khoản đầu tiên</span>
                     </button>
                   </div>
                 ) : (
                   filteredTeachers.map((t) => {
                     const isCurrent = currentUser?.id === t.id;
                     const isJustCreated = t.id === justCreatedId;
+                    const isStudentUser = authService.isStudent(t);
                     return (
                       <div
                         key={t.id}
@@ -798,7 +872,11 @@ export const UserManagementModal: React.FC<Props> = ({
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start space-x-3">
                             <div className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center text-sm flex-shrink-0 shadow-xs ${
-                              isJustCreated ? 'bg-gradient-to-tr from-emerald-500 to-teal-600 text-white' : 'bg-gradient-to-tr from-sky-500 to-indigo-600 text-white'
+                              isJustCreated
+                                ? 'bg-gradient-to-tr from-emerald-500 to-teal-600 text-white'
+                                : isStudentUser
+                                ? 'bg-gradient-to-tr from-purple-500 to-indigo-600 text-white'
+                                : 'bg-gradient-to-tr from-sky-500 to-indigo-600 text-white'
                             }`}>
                               {t.fullName.charAt(0).toUpperCase()}
                             </div>
@@ -807,9 +885,19 @@ export const UserManagementModal: React.FC<Props> = ({
                                 <span className="font-bold text-slate-900 text-sm">
                                   {t.fullName}
                                 </span>
-                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
-                                  Giáo viên
-                                </span>
+                                <select
+                                  value={isStudentUser ? 'student' : 'teacher'}
+                                  onChange={(e) => handleUpdateUserRole(t, e.target.value as UserRole)}
+                                  className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border cursor-pointer focus:outline-hidden ${
+                                    isStudentUser
+                                      ? 'bg-purple-100 text-purple-800 border-purple-300'
+                                      : 'bg-sky-100 text-sky-800 border-sky-300'
+                                  }`}
+                                  title="Đổi quyền tài khoản giữa Giáo viên và Học sinh"
+                                >
+                                  <option value="teacher">Giáo viên</option>
+                                  <option value="student">Học sinh (Chỉ thấy thẻ Soạn đề)</option>
+                                </select>
                                 {isJustCreated && (
                                   <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full border border-emerald-300">
                                     ✓ Vừa tạo mới
@@ -890,7 +978,7 @@ export const UserManagementModal: React.FC<Props> = ({
                           <div className="flex items-center gap-1.5 flex-wrap justify-end">
                             {/* Quick login switch */}
                             <button
-                              onClick={() => handleQuickLogin('teacher', t)}
+                              onClick={() => handleQuickLogin(t.role === 'student' ? 'student' : 'teacher', t)}
                               className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-2xs"
                               title="Chuyển sang làm việc với tài khoản này"
                             >
@@ -898,17 +986,19 @@ export const UserManagementModal: React.FC<Props> = ({
                               <span className="hidden sm:inline">Vào việc</span>
                             </button>
 
-                            {/* Change Password */}
-                            <button
-                              onClick={() => {
-                                setTargetUserForPass(t);
-                                setShowChangePass(true);
-                              }}
-                              className="p-2 text-slate-500 hover:text-sky-700 hover:bg-sky-50 rounded-xl transition"
-                              title="Đổi mật khẩu cho giáo viên này"
-                            >
-                              <KeyRound className="w-4 h-4" />
-                            </button>
+                            {/* Change Password (not for student accounts) */}
+                            {!isStudentUser && (
+                              <button
+                                onClick={() => {
+                                  setTargetUserForPass(t);
+                                  setShowChangePass(true);
+                                }}
+                                className="p-2 text-slate-500 hover:text-sky-700 hover:bg-sky-50 rounded-xl transition"
+                                title="Đổi mật khẩu cho giáo viên này"
+                              >
+                                <KeyRound className="w-4 h-4" />
+                              </button>
+                            )}
 
                             {/* Lock / Unlock */}
                             <button
@@ -955,12 +1045,20 @@ export const UserManagementModal: React.FC<Props> = ({
                   </div>
                   <div>
                     <h3 className="font-bold text-sm sm:text-base">
-                      {isAdmin ? 'Quyền hạn: QUẢN TRỊ VIÊN HỆ THỐNG' : 'Quyền hạn: GIÁO VIÊN BỘ MÔN'}
+                      {isAdmin
+                        ? 'Quyền hạn: QUẢN TRỊ VIÊN HỆ THỐNG'
+                        : authService.isStudent(currentUser)
+                        ? 'Quyền hạn: HỌC SINH ÔN LUYỆN'
+                        : 'Quyền hạn: GIÁO VIÊN BỘ MÔN'}
                     </h3>
                     <p className="text-xs mt-1 leading-relaxed">
                       {isAdmin ? (
                         <span>
                           <strong>Toàn quyền quản trị:</strong> Bạn có quyền cao nhất trong hệ thống, bao gồm sử dụng mọi tính năng tạo và tổ chức thi, đồng thời <strong>toàn quyền thêm mới hoặc xoá tài khoản giáo viên</strong> trong trường.
+                        </span>
+                      ) : authService.isStudent(currentUser) ? (
+                        <span>
+                          <strong>Quyền Học sinh:</strong> Tài khoản chỉ sử dụng thẻ chức năng <strong>Soạn đề</strong> để tạo câu hỏi ôn luyện theo khối lớp, chủ đề, bài học, dạng câu hỏi, số câu hỏi, mức độ và thời gian.
                         </span>
                       ) : (
                         <span>
@@ -1030,31 +1128,35 @@ export const UserManagementModal: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
-                  <button
-                    onClick={() => {
-                      setTargetUserForPass(currentUser);
-                      setShowChangePass(true);
-                    }}
-                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition flex items-center gap-1.5"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-slate-600" />
-                    <span>Đổi mật khẩu tài khoản này</span>
-                  </button>
+                {(!authService.isStudent(currentUser) || isAdmin) && (
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
+                    {!authService.isStudent(currentUser) && (
+                      <button
+                        onClick={() => {
+                          setTargetUserForPass(currentUser);
+                          setShowChangePass(true);
+                        }}
+                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition flex items-center gap-1.5"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-slate-600" />
+                        <span>Đổi mật khẩu tài khoản này</span>
+                      </button>
+                    )}
 
-                  {isAdmin && (
-                    <button
-                      onClick={() => {
-                        setActiveTab('teachers_list');
-                        loadUsersList();
-                      }}
-                      className="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
-                    >
-                      <Users className="w-3.5 h-3.5" />
-                      <span>Xem và Quản lý Giáo viên ({teachersList.length})</span>
-                    </button>
-                  )}
-                </div>
+                    {isAdmin && (
+                      <button
+                        onClick={() => {
+                          setActiveTab('teachers_list');
+                          loadUsersList();
+                        }}
+                        className="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span>Xem và Quản lý Giáo viên ({teachersList.length})</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

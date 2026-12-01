@@ -23,6 +23,21 @@ export const ROOT_ADMIN_USER: User = {
   isRoot: true,
 };
 
+export const DEFAULT_STUDENT_USER: User = {
+  id: 'USR-STD-01',
+  username: 'hocsinh',
+  password: '123',
+  fullName: 'Học sinh Ôn luyện',
+  email: 'hocsinh@thpt.edu.vn',
+  role: 'student',
+  subject: 'Tin học THPT (GDPT 2018)',
+  phone: '',
+  createdAt: '2026-09-01T08:00:00.000Z',
+  lastLogin: new Date().toISOString(),
+  isActive: true,
+  isRoot: false,
+};
+
 class AuthService {
   private currentUser: User | null = null;
   private listeners: ((user: User | null) => void)[] = [];
@@ -69,11 +84,15 @@ class AuthService {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          const hasStudent = parsed.some((u: User) => u && u.username?.toLowerCase() === 'hocsinh');
+          if (!hasStudent) {
+            parsed.push(DEFAULT_STUDENT_USER);
+          }
           return parsed;
         }
       }
     } catch (_) {}
-    return [ROOT_ADMIN_USER];
+    return [ROOT_ADMIN_USER, DEFAULT_STUDENT_USER];
   }
 
   public savePersistedUsers(users: User[]): void {
@@ -186,7 +205,28 @@ class AuthService {
   }
 
   public isTeacher(): boolean {
-    return this.currentUser?.role === 'teacher';
+    return !this.isAdmin() && !this.isStudent(this.currentUser);
+  }
+
+  public isStudent(user?: User | null): boolean {
+    const target = user !== undefined ? user : this.currentUser;
+    if (!target) return false;
+    if (target.role === 'admin' || target.isRoot) return false;
+    if (target.role === 'student') return true;
+    const uname = (target.username || '').trim().toLowerCase();
+    const fname = (target.fullName || '').trim().toLowerCase();
+    const subj = (target.subject || '').trim().toLowerCase();
+    if (
+      /^(hs|hocsinh|hoc_sinh|student)(\d|_|-|$)/i.test(uname) ||
+      uname.includes('hocsinh') ||
+      fname.includes('học sinh') ||
+      fname.includes('hoc sinh') ||
+      subj.includes('học sinh') ||
+      subj.includes('ôn luyện')
+    ) {
+      return true;
+    }
+    return false;
   }
 
   public async login(username: string, password: string, isQuickDemo?: boolean): Promise<User> {
@@ -206,6 +246,10 @@ class AuthService {
       passwordLastChanged: localCred?.passwordLastChanged || matchedLocal.passwordLastChanged
     } : (cleanUser === 'admin' ? {
       ...ROOT_ADMIN_USER,
+      password: localCred?.password || cleanPass,
+      passwordLastChanged: localCred?.passwordLastChanged
+    } : cleanUser === 'hocsinh' ? {
+      ...DEFAULT_STUDENT_USER,
       password: localCred?.password || cleanPass,
       passwordLastChanged: localCred?.passwordLastChanged
     } : undefined);
@@ -267,8 +311,12 @@ class AuthService {
     this.notify();
   }
 
-  public quickSwitchUser(role: 'admin' | 'teacher', teacherUser?: User): User {
-    const target = (role === 'teacher' && teacherUser) ? teacherUser : ROOT_ADMIN_USER;
+  public quickSwitchUser(role: 'admin' | 'teacher' | 'student', targetUser?: User): User {
+    const target = targetUser
+      ? targetUser
+      : role === 'student'
+      ? DEFAULT_STUDENT_USER
+      : ROOT_ADMIN_USER;
     this.currentUser = target;
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(target));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(target));
@@ -369,10 +417,11 @@ class AuthService {
     email?: string;
     subject?: string;
     phone?: string;
+    role?: UserRole;
   }): Promise<User> {
     const current = this.getCurrentUser();
     if (current?.role !== 'admin') {
-      throw new Error('Chỉ Quản trị viên mới có quyền thêm tài khoản giáo viên mới.');
+      throw new Error('Chỉ Quản trị viên mới có quyền thêm tài khoản mới.');
     }
 
     const res = await fetch('/api/users', {
@@ -423,6 +472,7 @@ class AuthService {
       phone?: string;
       isActive?: boolean;
       password?: string;
+      role?: UserRole;
     }
   ): Promise<User> {
     const current = this.getCurrentUser();

@@ -73,6 +73,20 @@ const INITIAL_DEFAULT_USERS: User[] = [
     lastLogin: '2026-10-29T08:00:00.000Z',
     isActive: true,
     isRoot: true,
+  },
+  {
+    id: 'USR-STD-01',
+    username: 'hocsinh',
+    password: '123',
+    fullName: 'Học sinh Ôn luyện',
+    email: 'hocsinh@thpt.edu.vn',
+    role: 'student',
+    subject: 'Tin học THPT (GDPT 2018)',
+    phone: '',
+    createdAt: '2026-09-01T08:00:00.000Z',
+    lastLogin: '2026-10-29T08:00:00.000Z',
+    isActive: true,
+    isRoot: false,
   }
 ];
 
@@ -91,9 +105,18 @@ function getSyncedUsers(): User[] {
     saveJsonFile(USERS_BACKUP_FILE, list);
     return list;
   }
+  let modified = false;
   const hasAdmin = list.some(u => u && (u.id === 'USR-ADMIN-01' || u.username?.toLowerCase() === 'admin'));
   if (!hasAdmin) {
     list.unshift(INITIAL_DEFAULT_USERS[0]);
+    modified = true;
+  }
+  const hasStudent = list.some(u => u && (u.id === 'USR-STD-01' || u.username?.toLowerCase() === 'hocsinh'));
+  if (!hasStudent) {
+    list.push(INITIAL_DEFAULT_USERS[1]);
+    modified = true;
+  }
+  if (modified) {
     saveJsonFile(USERS_FILE, list);
     saveJsonFile(USERS_BACKUP_FILE, list);
   }
@@ -3149,7 +3172,7 @@ YÊU CẦU BẮT BUỘC:
       });
     }
 
-    const { username, password, fullName, email, subject, phone } = req.body || {};
+    const { username, password, fullName, email, subject, phone, role } = req.body || {};
     if (!username || !password || !fullName) {
       return res.status(400).json({ error: 'Họ tên, tên đăng nhập và mật khẩu là bắt buộc.' });
     }
@@ -3161,13 +3184,16 @@ YÊU CẦU BẮT BUỘC:
       return res.status(400).json({ error: 'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.' });
     }
 
+    const userRole: UserRole = role === 'student' ? 'student' : 'teacher';
+    const prefix = userRole === 'student' ? 'USR-STD' : 'USR-TCH';
+
     const newUser: User = {
-      id: `USR-TCH-${Date.now().toString().slice(-6)}`,
+      id: `${prefix}-${Date.now().toString().slice(-6)}`,
       username: cleanUsername,
       password: String(password).trim(),
       fullName: String(fullName).trim(),
       email: email ? String(email).trim() : '',
-      role: 'teacher',
+      role: userRole,
       subject: subject ? String(subject).trim() : 'Tin học THPT (GDPT 2018)',
       phone: phone ? String(phone).trim() : '',
       createdAt: new Date().toISOString(),
@@ -3212,6 +3238,10 @@ YÊU CẦU BẮT BUỘC:
           }
           if (u.fullName && u.fullName !== existing.fullName) {
             existing.fullName = u.fullName;
+            updated++;
+          }
+          if (u.role && u.role !== existing.role && !existing.isRoot) {
+            existing.role = u.role;
             updated++;
           }
           if (u.email && !existing.email) existing.email = u.email;
@@ -3333,12 +3363,15 @@ YÊU CẦU BẮT BUỘC:
       return res.status(403).json({ error: 'Bạn không có quyền chỉnh sửa tài khoản này.' });
     }
 
-    const { fullName, email, subject, phone, isActive, password } = req.body;
+    const { fullName, email, subject, phone, isActive, password, role } = req.body;
     if (fullName) user.fullName = String(fullName).trim();
     if (email !== undefined) user.email = String(email).trim();
     if (subject !== undefined) user.subject = String(subject).trim();
     if (phone !== undefined) user.phone = String(phone).trim();
     if (password) user.password = String(password).trim();
+    if (callerRole === 'admin' && role && !user.isRoot && (role === 'teacher' || role === 'student')) {
+      user.role = role;
+    }
 
     // Only Admin can change isActive status
     if (callerRole === 'admin' && isActive !== undefined) {

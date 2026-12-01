@@ -21,6 +21,7 @@ import { UserManagementModal } from './components/UserManagementModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { LoginScreen } from './components/LoginScreen';
 import { LessonPlanStudio } from './components/LessonPlanStudio';
+import { StudentPracticeStudio } from './components/StudentPracticeStudio';
 import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, X } from 'lucide-react';
 
 const App: React.FC = () => {
@@ -29,7 +30,7 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>([]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [creationMode, setCreationMode] = useState<'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan'>('ai');
+  const [creationMode, setCreationMode] = useState<'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'student_practice'>('ai');
 
   // Online Exam & Dashboard states
   const [currentView, setCurrentView] = useState<'generator' | 'admin' | 'student'>('generator');
@@ -61,6 +62,9 @@ const App: React.FC = () => {
   useEffect(() => {
     const unsub = authService.subscribe((u) => {
       setCurrentUser(u);
+      if (authService.isStudent(u)) {
+        setCurrentView('generator');
+      }
     });
     return () => unsub();
   }, []);
@@ -592,8 +596,13 @@ const App: React.FC = () => {
     if (user.role === 'admin') {
       // Quản trị viên: chuyển thẳng vào Bảng Quản Trị
       setCurrentView('admin');
+    } else if (authService.isStudent(user)) {
+      // Học sinh: chỉ hiển thị thẻ "Soạn đề" với khung tạo câu hỏi ôn luyện
+      setCreationMode('student_practice');
+      setCurrentView('generator');
     } else {
       // Giáo viên: chuyển thẳng vào Giao diện Soạn đề
+      setCreationMode('ai');
       setCurrentView('generator');
     }
   };
@@ -626,8 +635,10 @@ const App: React.FC = () => {
     );
   }
 
-  // 3. If in Admin/Dashboard mode, render AdminDashboard
-  if (currentView === 'admin') {
+  const isStudentAccount = authService.isStudent(currentUser);
+
+  // 3. If in Admin/Dashboard mode (and not a student account), render AdminDashboard
+  if (currentView === 'admin' && !isStudentAccount) {
     return (
       <>
         <AdminDashboard
@@ -681,8 +692,10 @@ const App: React.FC = () => {
       />
 
       <main className="container mx-auto p-4 md:p-8">
-        {/* If creationMode === 'shuffle', render dedicated full-width ExamShuffleManager */}
-        {creationMode === 'shuffle' ? (
+        {/* If logged in as a Student account, strictly show only StudentPracticeStudio under "Soạn đề" without any other tabs */}
+        {isStudentAccount ? (
+          <StudentPracticeStudio currentUser={currentUser} />
+        ) : creationMode === 'shuffle' ? (
           <div className="space-y-6">
             {/* Top Switcher Tabs for Quick Navigation */}
             <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-2xl mx-auto print:hidden">

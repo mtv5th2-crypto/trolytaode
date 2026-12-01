@@ -197,7 +197,7 @@ export interface PublishedExam {
   createdBySubject?: string;   // Tên môn học theo tài khoản giáo viên tạo đề (ví dụ: 'TIN HỌC', 'TIẾNG ANH', 'CNCN'...)
 }
 
-export type UserRole = 'admin' | 'teacher';
+export type UserRole = 'admin' | 'teacher' | 'student';
 
 export interface User {
   id: string;

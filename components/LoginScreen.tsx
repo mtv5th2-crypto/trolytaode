@@ -159,25 +159,53 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
               </div>
             </div>
 
-            {/* Card 3: Học sinh */}
-            <div className="bg-slate-800/50 backdrop-blur-sm border border-slate-700/80 rounded-2xl p-3 text-xs text-slate-300 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-300 flex-shrink-0">
-                  <GraduationCap className="w-4 h-4" />
+            {/* Card 3: Tài khoản Học sinh Ôn luyện & Thi */}
+            <div className="bg-slate-800/80 backdrop-blur-md border border-purple-500/30 rounded-2xl p-3.5 transition hover:border-purple-500/60 shadow-lg space-y-2.5">
+              <div className="flex items-start gap-3">
+                <div className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-300 flex-shrink-0 mt-0.5">
+                  <GraduationCap className="w-5 h-5" />
                 </div>
-                <div>
-                  <span className="font-bold text-white block">Học sinh làm bài thi trực tuyến</span>
-                  <span className="text-[10px] text-slate-400">Không cần tài khoản giáo viên, chỉ cần mã đề hoặc quét mã QR</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs sm:text-sm font-bold text-white">Tài Khoản Học Sinh (Student)</h3>
+                    <span className="text-[10px] bg-purple-400/20 text-purple-300 font-black px-2 py-0.2 rounded uppercase border border-purple-400/30">
+                      Chỉ Ôn Luyện
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                    Tài khoản của học sinh chỉ được phép tạo câu hỏi tự ôn luyện theo <strong>khối lớp, chủ đề, bài học, dạng câu hỏi, số câu hỏi, mức độ, thời gian</strong> (hoặc nhập mã PIN vào phòng thi trực tuyến).
+                  </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('student')}
-                className="px-3 py-1.5 bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/40 rounded-xl font-bold transition flex items-center gap-1 text-[11px] flex-shrink-0"
-              >
-                <span>Vào thi</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-slate-700/60">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setIsLoading(true);
+                      const studentUser = await authService.login('hocsinh', '123');
+                      onLoginSuccess(studentUser);
+                    } catch (_) {
+                      const fallback = authService.quickSwitchUser('student');
+                      onLoginSuccess(fallback);
+                    } finally {
+                      setIsLoading(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-indigo-500/30 hover:bg-indigo-500/50 text-indigo-200 border border-indigo-400/40 rounded-xl font-bold transition flex items-center gap-1 text-[11px]"
+                >
+                  <span>Vào Ôn Luyện Học Sinh</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('student')}
+                  className="px-3 py-1.5 bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/40 rounded-xl font-bold transition flex items-center gap-1 text-[11px]"
+                >
+                  <span>Nhập Mã Đề Thi</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -285,6 +313,32 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
                     <span>{isLoading ? 'Đang xác thực hệ thống...' : 'Đăng Nhập Ngay'}</span>
                   </button>
                 </form>
+
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">
+                    Dành cho học sinh tự ôn luyện theo bài học:
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={async () => {
+                      try {
+                        setIsLoading(true);
+                        const studentUser = await authService.login('hocsinh', '123');
+                        onLoginSuccess(studentUser);
+                      } catch (_) {
+                        const fallback = authService.quickSwitchUser('student');
+                        onLoginSuccess(fallback);
+                      } finally {
+                        setIsLoading(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-bold text-[11px] flex items-center gap-1 transition"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 text-purple-600" />
+                    <span>Tài khoản Học sinh Ôn luyện</span>
+                  </button>
+                </div>
               </div>
             )}
 
