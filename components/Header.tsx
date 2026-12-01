@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, UserCheck, ShieldCheck, LogOut, UserPlus, Users, GraduationCap, BookOpen } from 'lucide-react';
+import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, UserCheck, ShieldCheck, LogOut, UserPlus, Users, GraduationCap, BookOpen, CalendarRange } from 'lucide-react';
 import { User } from '../types';
 import { authService } from '../services/authService';
 
@@ -8,8 +8,8 @@ interface Props {
   onSelectView: (view: 'generator' | 'admin') => void;
   onEnterExamCode?: (code: string) => void;
   totalSubmissions?: number;
-  creationMode?: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'student_practice';
-  onSelectCreationMode?: (mode: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'student_practice') => void;
+  creationMode?: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'student_practice';
+  onSelectCreationMode?: (mode: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'student_practice') => void;
   currentUser?: User | null;
   onOpenUserManagement?: (tab?: 'create_teacher' | 'teachers_list' | 'profile' | 'login') => void;
   onOpenChangePassword?: () => void;
@@ -68,6 +68,7 @@ const Header: React.FC<Props> = ({
       (creationMode === 'shuffle' ||
         creationMode === 'tn_thpt' ||
         creationMode === 'lesson_plan' ||
+        creationMode === 'educational_plan' ||
         creationMode === 'student_practice')
     ) {
       onSelectCreationMode('ai');
@@ -87,6 +88,14 @@ const Header: React.FC<Props> = ({
     if (isStudentAccount) return;
     if (onSelectCreationMode) {
       onSelectCreationMode('lesson_plan');
+    }
+    onSelectView('generator');
+  };
+
+  const handleOpenEducationalPlan = () => {
+    if (isStudentAccount) return;
+    if (onSelectCreationMode) {
+      onSelectCreationMode('educational_plan');
     }
     onSelectView('generator');
   };
@@ -177,6 +186,7 @@ const Header: React.FC<Props> = ({
                     creationMode !== 'shuffle' &&
                     creationMode !== 'tn_thpt' &&
                     creationMode !== 'lesson_plan' &&
+                    creationMode !== 'educational_plan' &&
                     creationMode !== 'student_practice'
                       ? 'bg-white text-sky-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -204,10 +214,23 @@ const Header: React.FC<Props> = ({
                       ? 'bg-white text-teal-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
-                  title="Soạn Kế hoạch bài dạy Tin học 10, 11, 12 theo mẫu Công văn 5512, tích hợp Năng lực số CV 3456 và AI CV 2422"
+                  title="Soạn Kế hoạch bài dạy Tin học 10, 11, 12 theo mẫu Công văn 5512, tích hợp Năng lực số CV 3456, AI CV 2422 và An toàn mạng"
                 >
                   <BookOpen className="h-3.5 w-3.5 text-teal-600 shrink-0" />
                   <span>Kế hoạch bài dạy</span>
+                </button>
+
+                <button
+                  onClick={handleOpenEducationalPlan}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    currentView === 'generator' && creationMode === 'educational_plan'
+                      ? 'bg-white text-emerald-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Kế hoạch giáo dục của giáo viên (Phụ lục 3 CV 5512) tích hợp NLS CV 3456, AI CV 2422 và An toàn mạng toàn diện"
+                >
+                  <CalendarRange className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span>Kế hoạch GD</span>
                 </button>
 
                 <button

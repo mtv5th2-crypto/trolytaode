@@ -21,8 +21,9 @@ import { UserManagementModal } from './components/UserManagementModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { LoginScreen } from './components/LoginScreen';
 import { LessonPlanStudio } from './components/LessonPlanStudio';
+import { EducationalPlanStudio } from './components/EducationalPlanStudio';
 import { StudentPracticeStudio } from './components/StudentPracticeStudio';
-import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, X } from 'lucide-react';
+import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, CalendarRange, X } from 'lucide-react';
 
 const App: React.FC = () => {
   const [test, setTest] = useState<Test | null>(null);
@@ -30,7 +31,7 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>([]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [creationMode, setCreationMode] = useState<'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'student_practice'>('ai');
+  const [creationMode, setCreationMode] = useState<'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'student_practice'>('ai');
 
   // Online Exam & Dashboard states
   const [currentView, setCurrentView] = useState<'generator' | 'admin' | 'student'>('generator');
@@ -698,7 +699,7 @@ const App: React.FC = () => {
         ) : creationMode === 'shuffle' ? (
           <div className="space-y-6">
             {/* Top Switcher Tabs for Quick Navigation */}
-            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-2xl mx-auto print:hidden">
+            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-3xl mx-auto print:hidden">
               <button
                 type="button"
                 onClick={() => setCreationMode('tn_thpt')}
@@ -739,6 +740,14 @@ const App: React.FC = () => {
                 <BookOpen className="w-3.5 h-3.5 text-teal-600" />
                 <span>Kế hoạch bài dạy</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('educational_plan')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Kế hoạch GD</span>
+              </button>
             </div>
 
             <ExamShuffleManager
@@ -761,7 +770,7 @@ const App: React.FC = () => {
         ) : creationMode === 'lesson_plan' ? (
           <div className="space-y-6">
             {/* Top Switcher Tabs for Quick Navigation */}
-            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-2xl mx-auto print:hidden">
+            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-3xl mx-auto print:hidden">
               <button
                 type="button"
                 onClick={() => setCreationMode('tn_thpt')}
@@ -802,6 +811,14 @@ const App: React.FC = () => {
                 <BookOpen className="w-3.5 h-3.5 text-teal-600" />
                 <span>Kế hoạch bài dạy</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('educational_plan')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Kế hoạch GD</span>
+              </button>
             </div>
 
             <LessonPlanStudio
@@ -819,6 +836,67 @@ const App: React.FC = () => {
                   },
                 ]);
                 setCreationMode('ai');
+              }}
+            />
+          </div>
+        ) : creationMode === 'educational_plan' ? (
+          <div className="space-y-6">
+            {/* Top Switcher Tabs for Quick Navigation */}
+            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-3xl mx-auto print:hidden">
+              <button
+                type="button"
+                onClick={() => setCreationMode('tn_thpt')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <GraduationCap className="w-3.5 h-3.5 text-amber-600" />
+                <span>TN THPT</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('ai')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Tự động (AI)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('manual')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <UploadCloud className="w-3.5 h-3.5 text-sky-600" />
+                <span>Thủ công (Tải file)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('shuffle')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <Shuffle className="w-3.5 h-3.5 text-purple-600" />
+                <span>Trộn đề</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('lesson_plan')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                <span>Kế hoạch bài dạy</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreationMode('educational_plan')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all bg-white text-emerald-700 shadow-sm"
+              >
+                <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Kế hoạch GD</span>
+              </button>
+            </div>
+
+            <EducationalPlanStudio
+              currentUser={currentUser}
+              onOpenLessonPlanFromRow={() => {
+                setCreationMode('lesson_plan');
               }}
             />
           </div>
@@ -878,10 +956,18 @@ const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setCreationMode('lesson_plan')}
-                  className="col-span-2 sm:col-span-2 lg:col-span-2 py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-teal-800 bg-teal-50/80 hover:bg-white border border-teal-200/80"
+                  className="py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-teal-800 bg-teal-50/80 hover:bg-white border border-teal-200/80"
                 >
                   <BookOpen className="w-4 h-4 text-teal-600" />
-                  <span>Kế hoạch bài dạy (Mẫu 5512 • CV 3456 • CV 2422)</span>
+                  <span>Kế hoạch bài dạy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreationMode('educational_plan')}
+                  className="py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-emerald-800 bg-emerald-50/80 hover:bg-white border border-emerald-200/80"
+                >
+                  <CalendarRange className="w-4 h-4 text-emerald-600" />
+                  <span>Kế hoạch GD (PL3 5512)</span>
                 </button>
               </div>
 
