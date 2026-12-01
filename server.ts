@@ -3,7 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { 
   Test, 
   TestGenerationOptions, 
@@ -574,6 +574,36 @@ const DEFAULT_CANDIDATE_MODELS = [
   'gemini-3.1-flash-lite',
 ] as const;
 
+const modelQuotaCooldownUntil = new Map<string, number>();
+
+function getQuotaCooldownMs(err: any): number | null {
+  const msg = String(err?.message || err || '');
+  const status = Number(err?.status || err?.code || 0);
+  const isQuotaError = status === 429 || /RESOURCE_EXHAUSTED|QuotaFailure|quota/i.test(msg);
+  if (!isQuotaError) return null;
+
+  const isHardOrDaily = /PerDay|GenerateRequestsPerDay|limit:\s*0\b|free_tier_requests/i.test(msg);
+  const retryDelayMatch = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+  const retryTextMatch = msg.match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d+)?)s/i);
+  let retrySeconds = 0;
+  if (retryDelayMatch) {
+    retrySeconds = Number(retryDelayMatch[1] || 0);
+  } else if (retryTextMatch) {
+    const hours = Number(retryTextMatch[1] || 0);
+    const mins = Number(retryTextMatch[2] || 0);
+    const secs = Number(retryTextMatch[3] || 0);
+    retrySeconds = hours * 3600 + mins * 60 + secs;
+  }
+
+  if (isHardOrDaily || retrySeconds > 60) {
+    // Cooldown between 10 and 30 minutes so we immediately use fallback models without spamming 429s
+    const cooldownSec = Math.min(Math.max(retrySeconds || 1800, 600), 1800);
+    return cooldownSec * 1000;
+  }
+
+  return null;
+}
+
 function isTransientGeminiError(err: any): boolean {
   const status = Number(err?.status || err?.code || 0);
   const msg = String(err?.message || err || '');
@@ -587,7 +617,7 @@ function formatGeminiErrorForUser(err: any, fallbackPrefix: string): { statusCod
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit|429/i.test(rawMsg)) {
     return {
       statusCode: 429,
-      message: `${fallbackPrefix}: Đã chạm giới hạn lượt gọi AI (429). Vui lòng đợi ít phút rồi thử lại hoặc kiểm tra khóa API / gói hạn mức trong Settings > Secrets.`,
+      message: `${fallbackPrefix}: Các mô hình AI miễn phí đã chạm giới hạn lượt gọi trong ngày (429). Vui lòng đợi hạn mức đặt lại hoặc nâng cấp khóa Gemini API có bật thanh toán trong Settings > Secrets.`,
     };
   }
   if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(rawMsg)) {
@@ -615,8 +645,19 @@ async function generateWithFallback(
   candidateModels: readonly string[] = DEFAULT_CANDIDATE_MODELS,
   logContext = 'Gemini'
 ): Promise<{ response: any; modelName: string }> {
+  const now = Date.now();
+  const activeModels = candidateModels.filter((m) => (modelQuotaCooldownUntil.get(m) || 0) <= now);
+  const orderedModels =
+    activeModels.length > 0
+      ? activeModels
+      : [...candidateModels].sort(
+          (a, b) => (modelQuotaCooldownUntil.get(a) || 0) - (modelQuotaCooldownUntil.get(b) || 0)
+        );
+
   let lastError: any = null;
-  for (const modelName of candidateModels) {
+  for (let mIdx = 0; mIdx < orderedModels.length; mIdx++) {
+    const modelName = orderedModels[mIdx];
+    const hasMoreFallbacks = mIdx < orderedModels.length - 1;
     const isGemini4 = modelName.startsWith('gemini-4-');
     const cleanConfig: Record<string, any> = { ...config };
     if (isGemini4) {
@@ -624,6 +665,9 @@ async function generateWithFallback(
       delete cleanConfig.topP;
       delete cleanConfig.topK;
       delete cleanConfig.candidateCount;
+      if (!cleanConfig.thinkingConfig) {
+        cleanConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
     }
 
     const maxAttempts = 2;
@@ -637,14 +681,22 @@ async function generateWithFallback(
         return { response, modelName };
       } catch (modelErr: any) {
         lastError = modelErr;
-        const msg = modelErr?.message || String(modelErr);
-        console.warn(`[${logContext}] Model ${modelName} (attempt ${attempt}/${maxAttempts}) failed:`, msg);
-        if (/limit:\s*0\b/i.test(msg)) {
+        const cooldownMs = getQuotaCooldownMs(modelErr);
+        if (cooldownMs !== null) {
+          modelQuotaCooldownUntil.set(modelName, Date.now() + cooldownMs);
+          if (hasMoreFallbacks) {
+            console.info(
+              `[${logContext}] Model ${modelName} quota exhausted; switching immediately to fallback model (cooldown ${Math.round(cooldownMs / 60000)}m).`
+            );
+          }
           break;
         }
         if (attempt < maxAttempts && isTransientGeminiError(modelErr)) {
           await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
           continue;
+        }
+        if (hasMoreFallbacks) {
+          console.info(`[${logContext}] Model ${modelName} failed; trying fallback model.`);
         }
         break;
       }
@@ -912,8 +964,12 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
         'GenerateTest'
       );
 
-      const jsonText = response.text ? response.text.trim() : '{}';
-      const testData = JSON.parse(jsonText);
+      const rawJsonText = response.text ? response.text.trim() : '{}';
+      const cleanedJsonText = rawJsonText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const testData = JSON.parse(cleanedJsonText || '{}');
 
       if (!testData || (!testData.multipleChoiceQuestions && !testData.title)) {
         throw new Error('Không thể tạo đề từ các mô hình AI.');
@@ -3505,6 +3561,18 @@ YÊU CẦU BẮT BUỘC:
       broadcastEvent('lesson_plan:deleted', { id });
     } catch (_) {}
     return res.json({ success: true, id });
+  });
+
+  // Always return JSON for unmatched /api routes and API errors (never fall through to HTML)
+  app.use('/api', (_req, res) => {
+    return res.status(404).json({ error: 'Không tìm thấy đường dẫn API yêu cầu.' });
+  });
+  app.use('/api', (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Unhandled /api error:', err);
+    if (res.headersSent) return;
+    return res.status(err?.status || 500).json({
+      error: err?.message || 'Lỗi máy chủ API. Vui lòng thử lại.',
+    });
   });
 
   // Vite middleware for development vs static build for production

@@ -1,19 +1,100 @@
 import { Test, TestGenerationOptions, LessonPlan5512, LessonPlanGenerationOptions } from '../types';
 import { randomizeTestAnswers } from '../data/textbookData';
 
-export const generateTest = async (options: TestGenerationOptions): Promise<Test> => {
-  const res = await fetch('/api/generate-test', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(options),
-  });
+async function postJsonWithRetry<T>(
+  url: string,
+  payload: unknown,
+  fallbackError: string,
+  maxRetries = 2
+): Promise<T> {
+  let lastError: Error | null = null;
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `Không thể tạo đề kiểm tra từ AI (HTTP ${res.status}). Vui lòng thử lại.`);
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      const rawText = await res.text();
+      const trimmed = rawText.trim();
+      const looksLikeHtml =
+        trimmed.startsWith('<') ||
+        /^<!doctype/i.test(trimmed) ||
+        contentType.includes('text/html');
+
+      if (!res.ok) {
+        let serverError = '';
+        if (!looksLikeHtml && trimmed) {
+          try {
+            const parsedErr = JSON.parse(trimmed);
+            serverError = parsedErr?.error || parsedErr?.message || '';
+          } catch {
+            // ignore non-JSON error body
+          }
+        }
+
+        const isRetryableStatus = [408, 429, 500, 502, 503, 504, 520, 522, 524].includes(
+          res.status
+        );
+        if ((isRetryableStatus || looksLikeHtml) && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+          continue;
+        }
+
+        throw new Error(
+          serverError || `${fallbackError} (HTTP ${res.status}). Vui lòng thử lại sau ít giây.`
+        );
+      }
+
+      if (looksLikeHtml || !trimmed) {
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+          continue;
+        }
+        throw new Error(
+          `${fallbackError}: Máy chủ đang khởi động lại hoặc tạm thời phản hồi không phải dữ liệu JSON. Vui lòng thử lại.`
+        );
+      }
+
+      try {
+        return JSON.parse(trimmed) as T;
+      } catch {
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+          continue;
+        }
+        throw new Error(`${fallbackError}: Dữ liệu phản hồi không hợp lệ. Vui lòng thử lại.`);
+      }
+    } catch (err: any) {
+      lastError = err instanceof Error ? err : new Error(String(err || fallbackError));
+      const isNetworkOrTransient =
+        err?.name === 'TypeError' ||
+        /Failed to fetch|NetworkError|load failed|timeout|không phải dữ liệu JSON/i.test(
+          lastError.message
+        );
+      if (isNetworkOrTransient && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        continue;
+      }
+      throw lastError;
+    }
   }
 
-  const data = await res.json();
+  throw lastError || new Error(fallbackError);
+}
+
+export const generateTest = async (options: TestGenerationOptions): Promise<Test> => {
+  const data = await postJsonWithRetry<Test>(
+    '/api/generate-test',
+    options,
+    'Không thể tạo đề kiểm tra từ AI'
+  );
   if (options.title && options.title.trim()) {
     data.title = options.title.trim();
   }
@@ -46,28 +127,20 @@ export interface TnThptGenerationOptions {
 }
 
 export const generateTnThptExam = async (options: TnThptGenerationOptions): Promise<Test> => {
-  const res = await fetch('/api/generate-tn-thpt', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(options),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Không thể tạo đề thi TN THPT từ AI.');
-  }
-  return (await res.json()) as Test;
+  return await postJsonWithRetry<Test>(
+    '/api/generate-tn-thpt',
+    options,
+    'Không thể tạo đề thi TN THPT từ AI'
+  );
 };
 
-export const generateLessonPlan5512 = async (options: LessonPlanGenerationOptions): Promise<LessonPlan5512> => {
-  const res = await fetch('/api/generate-lesson-plan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(options),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Không thể soạn Kế hoạch bài dạy từ AI. Vui lòng thử lại.');
-  }
-  return (await res.json()) as LessonPlan5512;
+export const generateLessonPlan5512 = async (
+  options: LessonPlanGenerationOptions
+): Promise<LessonPlan5512> => {
+  return await postJsonWithRetry<LessonPlan5512>(
+    '/api/generate-lesson-plan',
+    options,
+    'Không thể soạn Kế hoạch bài dạy từ AI'
+  );
 };
 

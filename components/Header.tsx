@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, UserCheck, ShieldCheck, LogOut, UserPlus, Users, GraduationCap, BookOpen, CalendarRange } from 'lucide-react';
+import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, UserCheck, ShieldCheck, LogOut, UserPlus, Users, GraduationCap, BookOpen, CalendarRange, ClipboardCheck } from 'lucide-react';
 import { User } from '../types';
 import { authService } from '../services/authService';
 
@@ -8,8 +8,8 @@ interface Props {
   onSelectView: (view: 'generator' | 'admin') => void;
   onEnterExamCode?: (code: string) => void;
   totalSubmissions?: number;
-  creationMode?: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'student_practice';
-  onSelectCreationMode?: (mode: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'student_practice') => void;
+  creationMode?: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'test_plan' | 'student_practice';
+  onSelectCreationMode?: (mode: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'test_plan' | 'student_practice') => void;
   currentUser?: User | null;
   onOpenUserManagement?: (tab?: 'create_teacher' | 'teachers_list' | 'profile' | 'login') => void;
   onOpenChangePassword?: () => void;
@@ -69,6 +69,7 @@ const Header: React.FC<Props> = ({
         creationMode === 'tn_thpt' ||
         creationMode === 'lesson_plan' ||
         creationMode === 'educational_plan' ||
+        creationMode === 'test_plan' ||
         creationMode === 'student_practice')
     ) {
       onSelectCreationMode('ai');
@@ -96,6 +97,14 @@ const Header: React.FC<Props> = ({
     if (isStudentAccount) return;
     if (onSelectCreationMode) {
       onSelectCreationMode('educational_plan');
+    }
+    onSelectView('generator');
+  };
+
+  const handleOpenTestPlan = () => {
+    if (isStudentAccount) return;
+    if (onSelectCreationMode) {
+      onSelectCreationMode('test_plan');
     }
     onSelectView('generator');
   };
@@ -187,6 +196,7 @@ const Header: React.FC<Props> = ({
                     creationMode !== 'tn_thpt' &&
                     creationMode !== 'lesson_plan' &&
                     creationMode !== 'educational_plan' &&
+                    creationMode !== 'test_plan' &&
                     creationMode !== 'student_practice'
                       ? 'bg-white text-sky-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -231,6 +241,19 @@ const Header: React.FC<Props> = ({
                 >
                   <CalendarRange className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                   <span>Kế hoạch GD</span>
+                </button>
+
+                <button
+                  onClick={handleOpenTestPlan}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    currentView === 'generator' && creationMode === 'test_plan'
+                      ? 'bg-white text-blue-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Nội dung ôn tập cốt lõi định kì (Giữa kì 1, Cuối kì 1, Giữa kì 2, Cuối kì 2) kèm câu hỏi tuỳ chọn"
+                >
+                  <ClipboardCheck className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                  <span>Nội dung ôn tập</span>
                 </button>
 
                 <button
