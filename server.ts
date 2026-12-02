@@ -2460,6 +2460,81 @@ Trả về kết quả JSON hợp lệ theo đúng schema.
     }
   });
 
+  // Synthesize YCCĐ-aligned structured review content (main content + practical steps + commands/calculations & examples)
+  app.post('/api/generate-review-content', async (req, res) => {
+    try {
+      const { grade, lessons } = req.body || {};
+      if (!Array.isArray(lessons) || lessons.length === 0) {
+        return res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 bài học để soạn nội dung ôn tập.' });
+      }
+
+      const boundedLessons = lessons.slice(0, 6).map((l: any) => ({
+        id: String(l?.id || ''),
+        lessonTitle: String(l?.lessonTitle || ''),
+        topic: String(l?.topic || ''),
+        requirementSummary: String(l?.requirementSummary || ''),
+        coreSummary: String(l?.coreSummary || ''),
+        coreConcepts: Array.isArray(l?.coreConcepts) ? l.coreConcepts.map(String) : [],
+      }));
+
+      const lessonsContext = boundedLessons
+        .map(
+          (l, i) => `--- BÀI ${i + 1} ---
+ID: ${l.id}
+Tên bài: ${l.lessonTitle}
+Chủ đề: ${l.topic}
+Yêu cầu cần đạt (YCCĐ): ${l.requirementSummary || 'Bám sát chương trình GDPT 2018 môn Tin học'}
+Từ khoá cốt lõi: ${l.coreConcepts.join(', ')}
+Tóm tắt SGK tham khảo:
+${l.coreSummary}`
+        )
+        .join('\n\n');
+
+      const prompt = `Bạn là giáo viên cốt cán môn Tin học THPT (${grade || 'THPT'}, bộ sách Kết nối tri thức với cuộc sống - GDPT 2018).
+Hãy biên soạn NỘI DUNG ÔN TẬP CỐT LÕI cho từng bài học sau đây, tuân thủ TUYỆT ĐỐI 4 yêu cầu:
+1. "coreSummary" (Nội dung chính bám sát YCCĐ): Chắt lọc đúng nội dung trọng tâm của bài theo Yêu cầu cần đạt (YCCĐ), trình bày đánh số 1., 2., 3. ngắn gọn, chính xác theo SGK, KHÔNG bịa kiến thức ngoài SGK.
+2. "practicalSteps" (Các bước thao tác thực hành): Nếu bài có thao tác thực hành phần mềm/thiết bị/mạng/CSDL/web (ví dụ Inkscape, GIMP, HeidiSQL, làm phim, chia sẻ mạng, tạo trang web, sử dụng thiết bị số, viết & gỡ lỗi chương trình...), viết rõ từng bước "Bước 1: ...\\nBước 2: ...". Nếu bài thuần lí thuyết không có thao tác thực hành thì trả về chuỗi rỗng "".
+3. "commandsAndExamples" (Ý nghĩa câu lệnh / Công thức tính toán & Ví dụ minh hoạ): Nếu bài có tính toán (đổi đơn vị đo thông tin, nhị phân ↔ thập phân, phép toán lôgic, tính dung lượng ảnh, cổng lôgic, địa chỉ IPv4...) HOẶC có câu lệnh/thẻ code (Python, SQL, HTML, CSS), hãy:
+   - Nêu rõ ý nghĩa của từng câu lệnh / thẻ / công thức cốt lõi trong bài.
+   - Đưa ra 1 ví dụ minh hoạ ngắn gọn, dễ hiểu kèm kết quả cụ thể để học sinh tự ôn được ngay.
+   - Nếu bài không có tính toán hay câu lệnh code thì trả về chuỗi rỗng "".
+4. Giữ nguyên trường "id" đúng như đầu vào cho từng bài.
+
+DANH SÁCH BÀI HỌC CẦN SOẠN:
+${lessonsContext}`;
+
+      const { response } = await generateWithFallback(
+        prompt,
+        {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING, description: 'ID bài học giống hệt đầu vào' },
+                coreSummary: { type: Type.STRING, description: 'Nội dung chính cốt lõi bám sát YCCĐ' },
+                practicalSteps: { type: Type.STRING, description: 'Các bước thao tác thực hành nếu bài có thực hành, ngược lại để rỗng' },
+                commandsAndExamples: { type: Type.STRING, description: 'Ý nghĩa các câu lệnh (HTML, CSS, Python, SQL) hoặc công thức tính toán kèm ví dụ minh hoạ dễ hiểu; để rỗng nếu bài không có' },
+              },
+              required: ['id', 'coreSummary', 'practicalSteps', 'commandsAndExamples'],
+            },
+          },
+        },
+        DEFAULT_CANDIDATE_MODELS,
+        'GenerateReviewContent'
+      );
+
+      const rawText = (response.text || '[]').trim();
+      const parsed = JSON.parse(rawText);
+      return res.json({ items: Array.isArray(parsed) ? parsed : [] });
+    } catch (err: any) {
+      console.error('Generate review content error:', err);
+      const formatted = formatGeminiErrorForUser(err, 'Lỗi khi AI biên soạn nội dung ôn tập');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
   // On-demand AI explanation generator strictly grounded in attached textbooks with exact textbook page
   app.post('/api/explain-question', async (req, res) => {
     try {

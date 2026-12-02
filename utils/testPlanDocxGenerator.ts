@@ -23,8 +23,10 @@ export interface CoreLessonReviewItem {
   lessonTitle: string;
   pageRange?: string;
   coreConcepts: string[];
-  coreSummary: string; // Nội dung cốt lõi nhất của bài
+  coreSummary: string; // Nội dung chính cốt lõi bám sát YCCĐ
   requirementSummary?: string; // YCCĐ trọng tâm
+  practicalSteps?: string; // Các bước thao tác thực hành (nếu bài có thực hành)
+  commandsAndExamples?: string; // Ý nghĩa các câu lệnh (HTML/CSS/Python/SQL) / công thức tính toán & ví dụ minh hoạ
 }
 
 export interface LessonQuestionBreakdownItem {
@@ -97,16 +99,77 @@ function createMultiLineJustifiedParagraphs(text: string): Paragraph[] {
     (line) =>
       new Paragraph({
         alignment: AlignmentType.BOTH,
-        spacing: { after: 70, line: 276 },
+        spacing: { after: 60, line: 276 },
         children: [
           new TextRun({
             text: line,
             font: 'Times New Roman',
-            size: 25,
+            size: 24,
           }),
         ],
       })
   );
+}
+
+function isLikelyCodeLine(rawLine: string): boolean {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return false;
+  if (/^(<[a-zA-Z!/]|\/\*|<!--|--\s|#\s*(Chương|Code|Sửa|Trong))/.test(trimmed)) return true;
+  if (/^(def |for |while |if |elif |else:|print\(|return |global |SELECT |INSERT |UPDATE |DELETE |CREATE |FROM |INNER JOIN |WHERE |ORDER BY |FOREIGN KEY )/.test(trimmed)) return true;
+  if (/^\.[a-zA-Z0-9_-]+\s*\{|^#[a-zA-Z0-9_-]+\s*\{|^[a-z0-9_]+\s*=\s*[^=]/.test(trimmed)) return true;
+  return false;
+}
+
+function createStructuredSectionParagraphs(
+  headingText: string,
+  headingColor: string,
+  bodyText: string,
+  preserveCodeFormatting = false
+): Paragraph[] {
+  const rawLines = String(bodyText || '').split(/\r?\n/);
+  const nonEmptyLines = rawLines.filter((l) => l.trim().length > 0);
+  if (nonEmptyLines.length === 0) return [];
+
+  const result: Paragraph[] = [
+    new Paragraph({
+      alignment: AlignmentType.LEFT,
+      spacing: { before: 80, after: 40, line: 264 },
+      children: [
+        new TextRun({
+          text: headingText,
+          bold: true,
+          color: headingColor,
+          font: 'Times New Roman',
+          size: 24,
+        }),
+      ],
+    }),
+  ];
+
+  for (const rawLine of nonEmptyLines) {
+    const trimmed = rawLine.trim();
+    const isCode = preserveCodeFormatting && isLikelyCodeLine(rawLine);
+    const leadingSpaces = rawLine.match(/^(\s+)/)?.[1]?.length || 0;
+    const indentLeft = isCode ? Math.min(leadingSpaces, 8) * 60 + 180 : leadingSpaces >= 2 ? 220 : 120;
+
+    result.push(
+      new Paragraph({
+        alignment: isCode ? AlignmentType.LEFT : AlignmentType.BOTH,
+        indent: { left: indentLeft },
+        spacing: { after: isCode ? 30 : 50, line: isCode ? 240 : 268 },
+        children: [
+          new TextRun({
+            text: trimmed,
+            font: isCode ? 'Consolas' : 'Times New Roman',
+            size: isCode ? 21 : 24,
+            color: isCode ? '1E293B' : '0F172A',
+          }),
+        ],
+      })
+    );
+  }
+
+  return result;
 }
 
 export async function generateTestPlanDocx(plan: TestPlanDocumentData): Promise<Blob> {
@@ -421,29 +484,59 @@ export async function generateTestPlanDocx(plan: TestPlanDocumentData): Promise<
               margins: CELL_PADDING,
               verticalAlign: VerticalAlign.TOP,
               children: [
-                ...createMultiLineJustifiedParagraphs(item.coreSummary),
                 ...(item.requirementSummary
                   ? [
                       new Paragraph({
                         alignment: AlignmentType.BOTH,
-                        spacing: { before: 40, line: 276 },
+                        spacing: { after: 70, line: 268 },
                         children: [
                           new TextRun({
-                            text: '→ Yêu cầu cần đạt: ',
+                            text: 'Yêu cầu cần đạt: ',
                             bold: true,
                             italics: true,
+                            color: '1E40AF',
                             font: 'Times New Roman',
                             size: 24,
                           }),
                           new TextRun({
                             text: item.requirementSummary,
                             italics: true,
+                            color: '1E3A8A',
                             font: 'Times New Roman',
                             size: 24,
                           }),
                         ],
                       }),
                     ]
+                  : []),
+                new Paragraph({
+                  alignment: AlignmentType.LEFT,
+                  spacing: { after: 40, line: 264 },
+                  children: [
+                    new TextRun({
+                      text: 'Nội dung chính trọng tâm:',
+                      bold: true,
+                      font: 'Times New Roman',
+                      size: 24,
+                    }),
+                  ],
+                }),
+                ...createMultiLineJustifiedParagraphs(item.coreSummary),
+                ...(item.practicalSteps && item.practicalSteps.trim()
+                  ? createStructuredSectionParagraphs(
+                      'Các bước thao tác thực hành:',
+                      '047857',
+                      item.practicalSteps,
+                      false
+                    )
+                  : []),
+                ...(item.commandsAndExamples && item.commandsAndExamples.trim()
+                  ? createStructuredSectionParagraphs(
+                      'Ý nghĩa câu lệnh / Công thức tính toán & Ví dụ minh hoạ:',
+                      '4338CA',
+                      item.commandsAndExamples,
+                      true
+                    )
                   : []),
               ],
             }),

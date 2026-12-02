@@ -22,6 +22,9 @@ import {
   ArrowRight,
   ListChecks,
   FolderPlus,
+  Wrench,
+  Code2,
+  Wand2,
 } from 'lucide-react';
 import {
   Test,
@@ -33,6 +36,7 @@ import {
 } from '../types';
 import { CURRICULUM_DATA } from '../constants';
 import { TEXTBOOK_LESSONS_KNOWLEDGE, LESSON_PAGE_RANGES } from '../data/textbookData';
+import { getLessonReviewEnrichment } from '../data/reviewContentGuide';
 import { getEducationalPlanLessons } from '../utils/educationalPlanData';
 import { generateTest } from '../services/geminiService';
 import { examApi } from '../services/examApi';
@@ -182,6 +186,7 @@ function getCoreKnowledgeForLesson(
       : `Nắm vững khái niệm cơ bản, quy trình thao tác và vận dụng giải quyết bài tập thực hành của ${lessonTitle}.`);
 
   const requirementSummary = matchedEdu?.subjectRequirement || undefined;
+  const enrichment = getLessonReviewEnrichment(grade, lessonNum);
 
   return {
     id: `${grade}_${lessonTitle}`,
@@ -192,7 +197,18 @@ function getCoreKnowledgeForLesson(
     coreConcepts,
     coreSummary,
     requirementSummary,
+    practicalSteps: enrichment.practicalSteps,
+    commandsAndExamples: enrichment.commandsAndExamples,
   };
+}
+
+function isCodeOrFormulaLine(rawLine: string): boolean {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return false;
+  if (/^(<[a-zA-Z!/]|\/\*|<!--|--\s|#\s*(Chương|Code|Sửa|Trong))/.test(trimmed)) return true;
+  if (/^(def |for |while |if |elif |else:|print\(|return |global |SELECT |INSERT |UPDATE |DELETE |CREATE |FROM |INNER JOIN |WHERE |ORDER BY |FOREIGN KEY )/.test(trimmed)) return true;
+  if (/^\.[a-zA-Z0-9_-]+\s*\{|^#[a-zA-Z0-9_-]+\s*\{|^[a-z0-9_]+\s*=\s*[^=]/.test(trimmed)) return true;
+  return false;
 }
 
 export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTestAsExam }) => {
@@ -215,16 +231,30 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
 
   // Selected lessons state
   const [selectedLessonKeys, setSelectedLessonKeys] = useState<string[]>([]);
-  // Custom edits to core review content per lesson key
+  // Custom edits & AI-enriched content per lesson key
   const [customCoreOverrides, setCustomCoreOverrides] = useState<
-    Record<string, { coreConcepts?: string[]; coreSummary?: string; requirementSummary?: string }>
+    Record<
+      string,
+      {
+        coreConcepts?: string[];
+        coreSummary?: string;
+        requirementSummary?: string;
+        practicalSteps?: string;
+        commandsAndExamples?: string;
+      }
+    >
   >({});
   const [editingLessonKey, setEditingLessonKey] = useState<string | null>(null);
   const [editCoreDraft, setEditCoreDraft] = useState<{
     coreConceptsText: string;
     coreSummary: string;
     requirementSummary: string;
+    practicalSteps: string;
+    commandsAndExamples: string;
   } | null>(null);
+  const [isEnrichingReviewContent, setIsEnrichingReviewContent] = useState<boolean>(false);
+  const [reviewEnrichNotice, setReviewEnrichNotice] = useState<string | null>(null);
+  const [reviewEnrichError, setReviewEnrichError] = useState<string | null>(null);
 
   // Per-lesson multi-type question configuration
   // Allows selecting more than one question type (TN 4 lựa chọn, Đúng/Sai, Tự luận) for each lesson
@@ -430,9 +460,87 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
           coreConcepts: override.coreConcepts || base.coreConcepts,
           coreSummary: override.coreSummary ?? base.coreSummary,
           requirementSummary: override.requirementSummary ?? base.requirementSummary,
+          practicalSteps: override.practicalSteps !== undefined ? override.practicalSteps : base.practicalSteps,
+          commandsAndExamples:
+            override.commandsAndExamples !== undefined
+              ? override.commandsAndExamples
+              : base.commandsAndExamples,
         };
       });
   }, [allLessonsForGrade, selectedLessonKeys, grade, customCoreOverrides]);
+
+  // Optional AI synthesis/refinement strictly aligned to YCCĐ + practical steps + commands/examples
+  const handleAiEnrichReviewContent = async () => {
+    if (selectedCoreLessonItems.length === 0) return;
+    setIsEnrichingReviewContent(true);
+    setReviewEnrichError(null);
+    setReviewEnrichNotice(null);
+
+    try {
+      const BATCH_SIZE = 5;
+      let updatedCount = 0;
+
+      for (let i = 0; i < selectedCoreLessonItems.length; i += BATCH_SIZE) {
+        const batch = selectedCoreLessonItems.slice(i, i + BATCH_SIZE);
+        const res = await fetch('/api/generate-review-content', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            grade,
+            lessons: batch.map((l) => ({
+              id: l.id,
+              lessonTitle: l.lessonTitle,
+              topic: l.topic,
+              requirementSummary: l.requirementSummary,
+              coreSummary: l.coreSummary,
+              coreConcepts: l.coreConcepts,
+            })),
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Không thể biên soạn nội dung ôn tập bằng AI.');
+        }
+
+        const items = Array.isArray(data?.items) ? data.items : [];
+        if (items.length > 0) {
+          setCustomCoreOverrides((prev) => {
+            const next = { ...prev };
+            for (const aiItem of items) {
+              if (!aiItem?.id) continue;
+              next[aiItem.id] = {
+                ...next[aiItem.id],
+                coreSummary: String(aiItem.coreSummary || '').trim() || next[aiItem.id]?.coreSummary,
+                practicalSteps:
+                  typeof aiItem.practicalSteps === 'string'
+                    ? aiItem.practicalSteps.trim()
+                    : next[aiItem.id]?.practicalSteps,
+                commandsAndExamples:
+                  typeof aiItem.commandsAndExamples === 'string'
+                    ? aiItem.commandsAndExamples.trim()
+                    : next[aiItem.id]?.commandsAndExamples,
+              };
+              updatedCount++;
+            }
+            return next;
+          });
+        }
+      }
+
+      if (updatedCount > 0) {
+        setReviewEnrichNotice(
+          `AI đã biên soạn chi tiết ${updatedCount} bài học theo đúng Yêu cầu cần đạt (YCCĐ), bước thực hành và ví dụ minh hoạ.`
+        );
+      }
+    } catch (err: any) {
+      setReviewEnrichError(
+        err?.message || 'Không thể gọi AI biên soạn lúc này. Nội dung chuẩn SGK vẫn hiển thị đầy đủ bên dưới.'
+      );
+    } finally {
+      setIsEnrichingReviewContent(false);
+    }
+  };
 
   const distributeDifficulty = (count: number, mode: DifficultyMode): QuestionDifficulty => {
     if (count <= 0) return { knowledge: 0, comprehension: 0, application: 0 };
@@ -815,8 +923,10 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
               </div>
               <p className="text-xs sm:text-sm text-slate-600 mt-1 text-justify">
                 Chọn kì kiểm tra định kì và các bài học trong phạm vi kiểm tra để hệ thống tự động tổng hợp
-                <strong> nội dung ôn tập cốt lõi nhất của từng bài từ SGK</strong>, kết hợp tạo thêm hệ thống câu hỏi
-                ôn tập tuỳ chọn theo từng dạng câu hỏi và số lượng câu hỏi để in ấn (A4) hoặc tải file Word (.docx).
+                <strong> nội dung chính bám sát Yêu cầu cần đạt (YCCĐ)</strong>, trình bày rõ
+                <strong> các bước thao tác thực hành</strong> (với bài thực hành) và
+                <strong> ý nghĩa câu lệnh (HTML, CSS, Python, SQL) / công thức tính toán kèm ví dụ minh hoạ dễ hiểu</strong>,
+                sẵn sàng in ấn (A4) hoặc tải file Word (.docx).
               </p>
             </div>
           </div>
@@ -1586,13 +1696,54 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
         {/* II. NỘI DUNG ÔN TẬP CỐT LÕI CỦA TỪNG BÀI ĐƯỢC CHỌN */}
         <div className="space-y-3 mb-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm sm:text-base font-black uppercase text-slate-900">
-              II. NỘI DUNG ÔN TẬP CỐT LÕI THEO TỪNG BÀI HỌC
-            </h2>
-            <span className="text-xs text-slate-500 italic print:hidden">
-              (Bấm "Sửa" ở từng bài nếu muốn tùy chỉnh nội dung ôn tập cốt lõi trước khi in/tải Word)
-            </span>
+            <div>
+              <h2 className="text-sm sm:text-base font-black uppercase text-slate-900">
+                II. NỘI DUNG ÔN TẬP CỐT LÕI THEO TỪNG BÀI HỌC (BÁM SÁT YCCĐ)
+              </h2>
+              <span className="text-xs text-slate-500 italic print:hidden">
+                Tự động tổng hợp nội dung chính theo YCCĐ, các bước thao tác thực hành, ý nghĩa câu lệnh/công thức & ví dụ minh hoạ (bấm "Sửa" để tùy chỉnh).
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 print:hidden">
+              <button
+                type="button"
+                onClick={handleAiEnrichReviewContent}
+                disabled={isEnrichingReviewContent || selectedCoreLessonItems.length === 0}
+                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition inline-flex items-center gap-1.5 disabled:opacity-50"
+                title="Dùng AI tổng hợp & làm giàu thêm nội dung ôn tập bám sát YCCĐ, bước thực hành và ví dụ minh hoạ"
+              >
+                <Wand2 className={`w-3.5 h-3.5 ${isEnrichingReviewContent ? 'animate-spin' : ''}`} />
+                <span>
+                  {isEnrichingReviewContent ? 'AI đang biên soạn...' : 'AI biên soạn chi tiết theo YCCĐ'}
+                </span>
+              </button>
+              {Object.keys(customCoreOverrides).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomCoreOverrides({});
+                    setReviewEnrichNotice(null);
+                    setReviewEnrichError(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Khôi phục chuẩn SGK</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {reviewEnrichNotice && (
+            <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium print:hidden">
+              {reviewEnrichNotice}
+            </div>
+          )}
+          {reviewEnrichError && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium print:hidden">
+              {reviewEnrichError}
+            </div>
+          )}
 
           {selectedCoreLessonItems.length === 0 ? (
             <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-slate-500 text-sm">
@@ -1606,11 +1757,11 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                     <th className="border-r border-slate-400 px-2.5 py-2.5 text-center font-bold w-12">
                       STT
                     </th>
-                    <th className="border-r border-slate-400 px-3 py-2.5 text-left font-bold w-[28%]">
+                    <th className="border-r border-slate-400 px-3 py-2.5 text-left font-bold w-[26%]">
                       Bài học / Chủ đề & Khái niệm trọng tâm
                     </th>
                     <th className="border-r border-slate-400 px-3 py-2.5 text-left font-bold">
-                      Nội dung ôn tập cốt lõi nhất cần nắm vững
+                      Nội dung chính theo YCCĐ • Thao tác thực hành • Câu lệnh / Tính toán & Ví dụ minh hoạ
                     </th>
                     <th className="px-2 py-2.5 text-center font-bold w-20 print:hidden">
                       Tuỳ chỉnh
@@ -1632,6 +1783,22 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                             {item.topic}
                             {item.pageRange ? ` • SGK ${item.pageRange}` : ''}
                           </div>
+                          {(item.practicalSteps || item.commandsAndExamples) && (
+                            <div className="flex flex-wrap gap-1 pt-0.5 print:hidden">
+                              {item.practicalSteps && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold text-[10px]">
+                                  <Wrench className="w-2.5 h-2.5" />
+                                  Có thao tác thực hành
+                                </span>
+                              )}
+                              {item.commandsAndExamples && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-semibold text-[10px]">
+                                  <Code2 className="w-2.5 h-2.5" />
+                                  Lệnh / Tính toán & Ví dụ
+                                </span>
+                              )}
+                            </div>
+                          )}
                           {item.coreConcepts.length > 0 && (
                             <div className="pt-1">
                               <div className="text-[11px] font-bold text-slate-700 mb-1">
@@ -1650,9 +1817,9 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                             </div>
                           )}
                         </td>
-                        <td className="border-r border-slate-300 px-3.5 py-3 align-top text-justify space-y-2">
+                        <td className="border-r border-slate-300 px-3.5 py-3 align-top text-justify space-y-2.5">
                           {isEditing && editCoreDraft ? (
-                            <div className="space-y-2">
+                            <div className="space-y-2.5">
                               <div>
                                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                                   Từ khoá cốt lõi (cách nhau dấu phẩy):
@@ -1670,11 +1837,27 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                  Nội dung ôn tập cốt lõi nhất:
+                                <label className="block text-[11px] font-bold text-blue-800 mb-1">
+                                  Yêu cầu cần đạt trọng tâm (YCCĐ):
                                 </label>
                                 <textarea
-                                  rows={5}
+                                  rows={2}
+                                  value={editCoreDraft.requirementSummary}
+                                  onChange={(e) =>
+                                    setEditCoreDraft({
+                                      ...editCoreDraft,
+                                      requirementSummary: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-blue-300 text-xs bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                  Nội dung chính trọng tâm (bám sát YCCĐ):
+                                </label>
+                                <textarea
+                                  rows={4}
                                   value={editCoreDraft.coreSummary}
                                   onChange={(e) =>
                                     setEditCoreDraft({
@@ -1686,25 +1869,55 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                                  Yêu cầu cần đạt trọng tâm:
+                                <label className="block text-[11px] font-bold text-emerald-800 mb-1">
+                                  Các bước thao tác thực hành (để trống nếu bài không có thực hành):
                                 </label>
                                 <textarea
-                                  rows={2}
-                                  value={editCoreDraft.requirementSummary}
+                                  rows={4}
+                                  value={editCoreDraft.practicalSteps}
                                   onChange={(e) =>
                                     setEditCoreDraft({
                                       ...editCoreDraft,
-                                      requirementSummary: e.target.value,
+                                      practicalSteps: e.target.value,
                                     })
                                   }
-                                  className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                                  placeholder="Bước 1: ...&#10;Bước 2: ..."
+                                  className="w-full px-2.5 py-1.5 rounded border border-emerald-300 text-xs bg-white leading-relaxed"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-indigo-800 mb-1">
+                                  Ý nghĩa câu lệnh (HTML/CSS/Python/SQL) / Công thức tính toán & Ví dụ minh hoạ:
+                                </label>
+                                <textarea
+                                  rows={5}
+                                  value={editCoreDraft.commandsAndExamples}
+                                  onChange={(e) =>
+                                    setEditCoreDraft({
+                                      ...editCoreDraft,
+                                      commandsAndExamples: e.target.value,
+                                    })
+                                  }
+                                  placeholder="• Ý nghĩa câu lệnh / công thức: ...&#10;• Ví dụ minh hoạ: ..."
+                                  className="w-full px-2.5 py-1.5 rounded border border-indigo-300 text-xs bg-white font-mono leading-relaxed"
                                 />
                               </div>
                             </div>
                           ) : (
                             <>
-                              <div className="space-y-1.5 text-slate-800">
+                              {/* 1. Yêu cầu cần đạt (YCCĐ) */}
+                              {item.requirementSummary && (
+                                <div className="px-2.5 py-2 rounded-lg bg-blue-50/70 border border-blue-200/80 text-xs text-blue-950 text-justify print:bg-transparent print:border-slate-300">
+                                  <strong className="text-blue-900">Yêu cầu cần đạt: </strong>
+                                  <span className="italic">{item.requirementSummary}</span>
+                                </div>
+                              )}
+
+                              {/* 2. Nội dung chính trọng tâm bám sát YCCĐ */}
+                              <div className="space-y-1 text-slate-800">
+                                <div className="text-xs font-bold text-slate-900">
+                                  Nội dung chính trọng tâm:
+                                </div>
                                 {item.coreSummary
                                   .split(/\r?\n/)
                                   .map((line) => line.trim())
@@ -1715,12 +1928,55 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                                     </p>
                                   ))}
                               </div>
-                              {item.requirementSummary && (
-                                <div className="pt-1.5 border-t border-slate-200/80 text-xs text-slate-700 italic text-justify">
-                                  <strong className="text-slate-900 not-italic">
-                                    → Yêu cầu cần đạt:{' '}
-                                  </strong>
-                                  {item.requirementSummary}
+
+                              {/* 3. Các bước thao tác thực hành (nếu bài có thực hành) */}
+                              {item.practicalSteps && item.practicalSteps.trim() && (
+                                <div className="px-3 py-2 rounded-lg bg-emerald-50/60 border-l-4 border-emerald-500 space-y-1 print:bg-transparent print:border-emerald-700">
+                                  <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                                    <Wrench className="w-3.5 h-3.5 text-emerald-700 print:hidden" />
+                                    <span>Các bước thao tác thực hành:</span>
+                                  </div>
+                                  <div className="space-y-1 text-slate-800">
+                                    {item.practicalSteps
+                                      .split(/\r?\n/)
+                                      .map((line) => line.trim())
+                                      .filter(Boolean)
+                                      .map((line, pIdx) => (
+                                        <p key={pIdx} className="text-justify leading-relaxed">
+                                          {line}
+                                        </p>
+                                      ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* 4. Ý nghĩa câu lệnh / Công thức tính toán & Ví dụ minh hoạ */}
+                              {item.commandsAndExamples && item.commandsAndExamples.trim() && (
+                                <div className="px-3 py-2 rounded-lg bg-indigo-50/50 border-l-4 border-indigo-500 space-y-1 print:bg-transparent print:border-indigo-700">
+                                  <div className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                                    <Code2 className="w-3.5 h-3.5 text-indigo-700 print:hidden" />
+                                    <span>Ý nghĩa câu lệnh / Công thức tính toán & Ví dụ minh hoạ:</span>
+                                  </div>
+                                  <div className="space-y-0.5 text-slate-800">
+                                    {item.commandsAndExamples
+                                      .split(/\r?\n/)
+                                      .filter((raw) => raw.trim().length > 0)
+                                      .map((rawLine, cIdx) => {
+                                        const isCode = isCodeOrFormulaLine(rawLine);
+                                        return isCode ? (
+                                          <pre
+                                            key={cIdx}
+                                            className="font-mono text-[11.5px] bg-slate-900/[0.04] text-slate-900 px-2 py-0.5 rounded whitespace-pre-wrap break-words leading-snug text-left"
+                                          >
+                                            {rawLine}
+                                          </pre>
+                                        ) : (
+                                          <p key={cIdx} className="text-justify leading-relaxed">
+                                            {rawLine.trim()}
+                                          </p>
+                                        );
+                                      })}
+                                  </div>
                                 </div>
                               )}
                             </>
@@ -1741,6 +1997,8 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                                         .filter(Boolean),
                                       coreSummary: editCoreDraft.coreSummary,
                                       requirementSummary: editCoreDraft.requirementSummary,
+                                      practicalSteps: editCoreDraft.practicalSteps.trim(),
+                                      commandsAndExamples: editCoreDraft.commandsAndExamples.trim(),
                                     },
                                   }));
                                   setEditingLessonKey(null);
@@ -1772,6 +2030,8 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
                                   coreConceptsText: item.coreConcepts.join(', '),
                                   coreSummary: item.coreSummary,
                                   requirementSummary: item.requirementSummary || '',
+                                  practicalSteps: item.practicalSteps || '',
+                                  commandsAndExamples: item.commandsAndExamples || '',
                                 });
                               }}
                               className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-[11px] inline-flex items-center gap-1"
