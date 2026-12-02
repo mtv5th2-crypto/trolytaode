@@ -26,15 +26,18 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(() => authService.getSessionNotice());
 
   // Student exam code state
   const [studentExamCode, setStudentExamCode] = useState('');
   const [studentError, setStudentError] = useState<string | null>(null);
 
-  // Automatically prime server with all client-persisted users and updated passwords on load
   useEffect(() => {
-    authService.syncUsersToServer().catch(() => {});
+    const notice = authService.getSessionNotice();
+    if (notice) {
+      setErrorMessage(notice);
+      authService.clearSessionNotice();
+    }
   }, []);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -182,12 +185,12 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
                   type="button"
                   onClick={async () => {
                     try {
+                      setErrorMessage(null);
                       setIsLoading(true);
                       const studentUser = await authService.login('hocsinh', '123');
                       onLoginSuccess(studentUser);
-                    } catch (_) {
-                      const fallback = authService.quickSwitchUser('student');
-                      onLoginSuccess(fallback);
+                    } catch (err: any) {
+                      setErrorMessage(err?.message || 'Vui lòng nhập tài khoản và mật khẩu học sinh do giáo viên cung cấp.');
                     } finally {
                       setIsLoading(false);
                     }
@@ -323,12 +326,12 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
                     disabled={isLoading}
                     onClick={async () => {
                       try {
+                        setErrorMessage(null);
                         setIsLoading(true);
                         const studentUser = await authService.login('hocsinh', '123');
                         onLoginSuccess(studentUser);
-                      } catch (_) {
-                        const fallback = authService.quickSwitchUser('student');
-                        onLoginSuccess(fallback);
+                      } catch (err: any) {
+                        setErrorMessage(err?.message || 'Vui lòng nhập tài khoản và mật khẩu học sinh do giáo viên cung cấp.');
                       } finally {
                         setIsLoading(false);
                       }

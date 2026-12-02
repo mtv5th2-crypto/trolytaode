@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { 
@@ -59,36 +60,134 @@ const LESSON_PLANS_FILE = path.join(DATA_DIR, 'lesson_plans.json');
 const LESSON_PLANS_BACKUP_FILE = path.join(DATA_DIR, 'lesson_plans.backup.json');
 const DEFAULT_SHARED_APP_URL = 'https://ais-pre-xa4x2tyqdc6gyzgrlf5yht-632314829270.asia-southeast1.run.app';
 
-const INITIAL_DEFAULT_USERS: User[] = [
-  {
-    id: 'USR-ADMIN-01',
-    username: 'admin',
-    password: '123',
-    fullName: 'Thầy Mai Thanh Vũ',
-    email: 'MTV5TH2@gmail.com',
-    role: 'admin',
-    subject: 'Tin học THPT (GDPT 2018)',
-    phone: '0912345678',
-    createdAt: '2026-09-01T08:00:00.000Z',
-    lastLogin: '2026-10-29T08:00:00.000Z',
-    isActive: true,
-    isRoot: true,
-  },
-  {
-    id: 'USR-STD-01',
-    username: 'hocsinh',
-    password: '123',
-    fullName: 'Học sinh Ôn luyện',
-    email: 'hocsinh@thpt.edu.vn',
-    role: 'student',
-    subject: 'Tin học THPT (GDPT 2018)',
-    phone: '',
-    createdAt: '2026-09-01T08:00:00.000Z',
-    lastLogin: '2026-10-29T08:00:00.000Z',
-    isActive: true,
-    isRoot: false,
+// ==========================================
+// PASSWORD HASHING (SCRYPT) & SIGNED SESSION TOKENS
+// ==========================================
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function isScryptHash(value?: string): boolean {
+  return typeof value === 'string' && value.startsWith('scrypt$') && value.split('$').length === 3;
+}
+
+function hashPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(plain: string, stored?: string): boolean {
+  if (!stored || typeof plain !== 'string') return false;
+  if (isScryptHash(stored)) {
+    const parts = stored.split('$');
+    const salt = parts[1];
+    const expectedHex = parts[2];
+    if (!salt || !expectedHex) return false;
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    const derivedBuf = crypto.scryptSync(plain, salt, expectedBuf.length);
+    if (derivedBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(derivedBuf, expectedBuf);
   }
-];
+  // Legacy plaintext compatibility (migrated to scrypt on load)
+  const a = Buffer.from(plain, 'utf8');
+  const b = Buffer.from(stored, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+interface SessionTokenPayload {
+  uid: string;
+  role: UserRole;
+  pwdVer: string;
+  exp: number;
+}
+
+function createSessionToken(user: User): string {
+  const payload: SessionTokenPayload = {
+    uid: user.id,
+    role: user.role,
+    pwdVer: user.passwordLastChanged || '',
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+  return `${encodedPayload}.${sig}`;
+}
+
+function verifySessionToken(token?: string): SessionTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encodedPayload, sig] = parts;
+  if (!encodedPayload || !sig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as SessionTokenPayload;
+    if (!payload || !payload.uid || typeof payload.exp !== 'number' || payload.exp < Date.now()) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeUser(u: User): User {
+  const copy: User = { ...u };
+  delete copy.password;
+  return copy;
+}
+
+function buildInitialDefaultUsers(): User[] {
+  const initialAdminPass = (process.env.ADMIN_INITIAL_PASSWORD || '').trim() || '123';
+  const initialStudentPass = (process.env.STUDENT_INITIAL_PASSWORD || '').trim() || '123';
+  return [
+    {
+      id: 'USR-ADMIN-01',
+      username: 'admin',
+      password: hashPassword(initialAdminPass),
+      fullName: 'Thầy Mai Thanh Vũ',
+      email: 'MTV5TH2@gmail.com',
+      role: 'admin',
+      subject: 'Tin học THPT (GDPT 2018)',
+      phone: '0912345678',
+      createdAt: '2026-09-01T08:00:00.000Z',
+      lastLogin: '2026-10-29T08:00:00.000Z',
+      isActive: true,
+      isRoot: true,
+    },
+    {
+      id: 'USR-STD-01',
+      username: 'hocsinh',
+      password: hashPassword(initialStudentPass),
+      fullName: 'Học sinh Ôn luyện',
+      email: 'hocsinh@thpt.edu.vn',
+      role: 'student',
+      subject: 'Tin học THPT (GDPT 2018)',
+      phone: '',
+      createdAt: '2026-09-01T08:00:00.000Z',
+      lastLogin: '2026-10-29T08:00:00.000Z',
+      isActive: true,
+      isRoot: false,
+    },
+  ];
+}
+
+function persistUsersToDisk(list: User[]): void {
+  saveJsonFile(USERS_FILE, list);
+  saveJsonFile(USERS_BACKUP_FILE, list);
+}
 
 function getSyncedUsers(): User[] {
   let list = loadJsonFile<User[]>(USERS_FILE, []);
@@ -98,29 +197,63 @@ function getSyncedUsers(): User[] {
     if (Array.isArray(backupList) && backupList.length > 0) {
       list = backupList;
       saveJsonFile(USERS_FILE, list);
+    } else {
+      list = buildInitialDefaultUsers();
+      persistUsersToDisk(list);
       return list;
     }
-    list = [...INITIAL_DEFAULT_USERS];
-    saveJsonFile(USERS_FILE, list);
-    saveJsonFile(USERS_BACKUP_FILE, list);
-    return list;
   }
   let modified = false;
+  const defaults = buildInitialDefaultUsers();
   const hasAdmin = list.some(u => u && (u.id === 'USR-ADMIN-01' || u.username?.toLowerCase() === 'admin'));
   if (!hasAdmin) {
-    list.unshift(INITIAL_DEFAULT_USERS[0]);
+    list.unshift(defaults[0]);
     modified = true;
   }
   const hasStudent = list.some(u => u && (u.id === 'USR-STD-01' || u.username?.toLowerCase() === 'hocsinh'));
   if (!hasStudent) {
-    list.push(INITIAL_DEFAULT_USERS[1]);
+    list.push(defaults[1]);
     modified = true;
   }
+  // Automatically migrate any legacy plaintext passwords on disk to scrypt hashes
+  for (const u of list) {
+    if (u && u.password && !isScryptHash(u.password)) {
+      u.password = hashPassword(String(u.password).trim());
+      modified = true;
+    }
+  }
   if (modified) {
-    saveJsonFile(USERS_FILE, list);
-    saveJsonFile(USERS_BACKUP_FILE, list);
+    persistUsersToDisk(list);
   }
   return list;
+}
+
+function resolveAuthenticatedUser(req: express.Request): {
+  user: User | null;
+  errorCode?: 'NO_TOKEN' | 'INVALID_TOKEN' | 'USER_NOT_FOUND' | 'INACTIVE' | 'PASSWORD_CHANGED';
+} {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (!authHeader.startsWith('Bearer ')) {
+    return { user: null, errorCode: 'NO_TOKEN' };
+  }
+  const token = authHeader.slice(7).trim();
+  const payload = verifySessionToken(token);
+  if (!payload) {
+    return { user: null, errorCode: 'INVALID_TOKEN' };
+  }
+  const allUsers = getSyncedUsers();
+  const user = allUsers.find(u => u.id === payload.uid);
+  if (!user) {
+    return { user: null, errorCode: 'USER_NOT_FOUND' };
+  }
+  if (!user.isActive) {
+    return { user: null, errorCode: 'INACTIVE' };
+  }
+  const currentPwdVer = user.passwordLastChanged || '';
+  if (payload.pwdVer !== currentPwdVer) {
+    return { user: null, errorCode: 'PASSWORD_CHANGED' };
+  }
+  return { user };
 }
 
 // Ensure data directory and files exist
@@ -851,7 +984,38 @@ const testSchema = {
 async function startServer() {
   const app = express();
 
-  app.use(cors());
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        try {
+          const parsed = new URL(origin);
+          const host = parsed.hostname.toLowerCase();
+          if (
+            host === 'localhost' ||
+            host === '127.0.0.1' ||
+            host.endsWith('.run.app') ||
+            host.endsWith('.google.com')
+          ) {
+            return callback(null, true);
+          }
+        } catch {
+          return callback(null, false);
+        }
+        return callback(null, false);
+      },
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'Cache-Control',
+        'Pragma',
+        'x-user-id',
+        'x-user-role',
+        'x-user-name',
+        'x-user-username',
+      ],
+    })
+  );
   app.use(express.json({ limit: '50mb' }));
 
   // Disable HTTP caching for all API responses so dashboard and student views are always 100% fresh
@@ -875,21 +1039,43 @@ async function startServer() {
         return res.status(400).json({ error: 'Vui lòng thêm ít nhất một nội dung vào đề.' });
       }
 
-      const contentBlocksPrompt = options.contentBlocks.map((block, index) => {
+      const resolvedBlockRefs = options.contentBlocks.map((block) => {
+        const textbookRef = getLessonTextbookReference(block.grade, block.topic, block.chapter);
+        const effectiveCoreSummary =
+          block.coreSummary && block.coreSummary.trim().length > 0
+            ? block.coreSummary.trim()
+            : textbookRef.keyFacts;
+        const effectiveCoreConcepts =
+          Array.isArray(block.coreConcepts) && block.coreConcepts.length > 0
+            ? block.coreConcepts
+            : textbookRef.coreConcepts;
+        const effectiveRequirement =
+          block.requirementSummary && block.requirementSummary.trim().length > 0
+            ? block.requirementSummary.trim()
+            : '';
+        return {
+          block,
+          textbookRef,
+          effectiveCoreSummary,
+          effectiveCoreConcepts,
+          effectiveRequirement,
+        };
+      });
+
+      const contentBlocksPrompt = resolvedBlockRefs.map(({ block, textbookRef, effectiveCoreSummary, effectiveCoreConcepts, effectiveRequirement }, index) => {
         const totalMC = block.numMultipleChoice.knowledge + block.numMultipleChoice.comprehension + block.numMultipleChoice.application;
         const totalEssay = block.numEssay.knowledge + block.numEssay.comprehension + block.numEssay.application;
-        const textbookRef = getLessonTextbookReference(block.grade, block.topic, block.chapter);
 
         return `
 ---
-**PHẦN ${index + 1}: NỘI DUNG VÀ NGUỒN SÁCH GIÁO KHOA BẮT BUỘC:**
+**PHẦN ${index + 1}: PHẠM VI KIẾN THỨC CỐT LÕI DUY NHẤT ĐƯỢC PHÉP HỎI:**
 - **Khối lớp:** ${block.grade}
 - **Chủ đề:** ${block.topic}
 - **Bài học cụ thể:** ${block.chapter}
-- **TỆP SÁCH GIÁO KHOA ĐÍNH KÈM:** "${textbookRef.textbookFile}" (${textbookRef.textbookTitle})
-- **KIẾN THỨC CỐT LÕI TRONG BÀI CỦA SGK ĐÍNH KÈM:**
-${textbookRef.keyFacts}
-- **Khái niệm trọng tâm cần khai thác:** ${textbookRef.coreConcepts.join(', ')}
+- **TỆP SÁCH GIÁO KHOA ĐÍNH KÈM:** "${textbookRef.textbookFile}" (${textbookRef.textbookTitle} - ${textbookRef.pageRange})
+- **KIẾN THỨC CỐT LÕI TRONG BÀI CỦA SGK (CHỈ ĐƯỢC RA CÂU HỎI TỪ CÁC Ý NÀY):**
+${effectiveCoreSummary}
+- **Khái niệm trọng tâm trong bài:** ${effectiveCoreConcepts.join(', ')}${effectiveRequirement ? `\n- **Yêu cầu cần đạt (YCCĐ) của bài:** ${effectiveRequirement}` : ''}
 - **Số lượng câu hỏi yêu cầu cho phần này:**
   * Trắc nghiệm (Tổng: ${totalMC} câu): ${block.numMultipleChoice.knowledge} Biết, ${block.numMultipleChoice.comprehension} Hiểu, ${block.numMultipleChoice.application} Vận dụng.
   * Đúng/Sai (Tổng: ${block.numTrueFalse} tình huống): Mỗi tình huống có đúng 4 nhận định (true/false).
@@ -898,23 +1084,27 @@ ${textbookRef.keyFacts}
       }).join('\n');
 
       const prompt = `
-Hãy đóng vai một chuyên gia ra đề kiểm tra bậc Trung học Phổ thông tại Việt Nam.
-Nhiệm vụ của bạn là tạo ra một đề kiểm tra hoàn chỉnh bằng tiếng Việt, bám sát tuyệt đối 5 NGUYÊN TẮC BẮT BUỘC sau đây:
+Hãy đóng vai một chuyên gia ra đề kiểm tra môn Tin học THPT tại Việt Nam.
+Nhiệm vụ của bạn là tạo ra bộ câu hỏi kiểm tra/ôn tập bằng tiếng Việt, tuân thủ TUYỆT ĐỐI 6 NGUYÊN TẮC BẮT BUỘC sau đây:
 
 ======================================================================
-5 NGUYÊN TẮC BẮT BUỘC PHẢI TUÂN THỦ NGHIÊM NGẶT (RẤT QUAN TRỌNG):
+6 NGUYÊN TẮC BẮT BUỘC PHẢI TUÂN THỦ NGHIÊM NGẶT (RẤT QUAN TRỌNG):
 ======================================================================
 
-1. **NGUỒN KIẾN THỨC 100% DỰA VÀO BỘ SÁCH GIÁO KHOA "KẾT NỐI TRI THỨC VỚI CUỘC SỐNG" (NXB GIÁO DỤC VIỆT NAM):**
-   - Toàn bộ câu hỏi PHẢI lấy nội dung trực tiếp từ bộ sách giáo khoa Kết nối tri thức với cuộc sống chuẩn Chương trình GDPT 2018:
-     + "SGK_TinHoc_10_KetNoiTriThuc.pdf" đối với Lớp 10
-     + "SGK_TinHoc_11_KetNoiTriThuc.pdf" đối với Lớp 11
-     + "SGK_TinHoc_12_KetNoiTriThuc.pdf" đối với Lớp 12
-   - Mọi khái niệm, thuật ngữ, định nghĩa, tính chất, lệnh cú pháp, công thức và ví dụ minh họa PHẢI CHUẨN XÁC 100% theo bộ SGK Kết nối tri thức với cuộc sống.
+1. **CHỈ TẬP TRUNG VÀO NỘI DUNG CỐT LÕI CỦA TỪNG BÀI TRONG SGK — TUYỆT ĐỐI KHÔNG HỎI NGOÀI SGK HAY TỰ BỊA ĐẶT (QUAN TRỌNG NHẤT):**
+   - Mọi câu hỏi (Trắc nghiệm, Đúng/Sai, Tự luận) PHẢI bám sát 100% phần **KIẾN THỨC CỐT LÕI TRONG BÀI CỦA SGK** và **Khái niệm trọng tâm** đã cung cấp cho từng bài trong bộ SGK **"Tin học 10, 11, 12 — Kết nối tri thức với cuộc sống"** (NXB Giáo dục Việt Nam, Chương trình GDPT 2018).
+   - **TUYỆT ĐỐI CẤM HỎI NGOÀI SÁCH GIÁO KHOA:**
+     + KHÔNG hỏi kiến thức của bài học khác, chủ đề khác hoặc khối lớp khác không nằm trong danh sách được chọn.
+     + KHÔNG đưa vào kiến thức đại học, chuyên sâu, định hướng Khoa học máy tính (CS) hoặc công cụ/ngôn ngữ/thư viện ngoài bài học (ví dụ: không hỏi pandas, numpy, OOP, đệ quy, C++ ở Tin học 10; không hỏi NoSQL, MongoDB, Trigger, Stored Procedure ở Tin học 11; không hỏi JavaScript, React, Bootstrap, Flexbox/Grid nâng cao nếu bài HTML/CSS được chọn không dạy).
+     + KHÔNG hỏi các chi tiết tiểu tiết vụn vặt, mẹo vặt đánh đố hoặc thông tin ngoài chương trình phổ thông.
+   - **TUYỆT ĐỐI CẤM TỰ BỊA ĐẶT (ZERO HALLUCINATION):**
+     + KHÔNG tự bịa ra khái niệm, thuật ngữ, tên phần mềm, phím tắt, thẻ HTML, thuộc tính CSS, hàm Python, câu lệnh SQL, số liệu thống kê, năm lịch sử hay trích dẫn số trang SGK không có thật.
+     + Mọi ví dụ, đoạn mã nguồn, tình huống Đúng/Sai và đáp án gợi ý phải đơn giản, chuẩn xác 100% theo đúng SGK Kết nối tri thức với cuộc sống và CHỈ kiểm tra kiến thức cốt lõi của bài học tương ứng.
+     + Với câu hỏi **Đúng/Sai**: tình huống dẫn nhập (scenario) ngắn gọn, gần gũi với học sinh, và cả 4 nhận định (a, b, c, d) đều phải kiểm tra trực tiếp các ý cốt lõi của đúng bài học đó — KHÔNG cài cắm kiến thức ngoài bài để đánh đố.
 
-2. **BÁM SÁT YÊU CẦU CẦN ĐẠT (YCCĐ) CỦA BỘ GIÁO DỤC VÀ ĐÀO TẠO & ĐÚNG BÀI HỌC ĐÃ CHỌN:**
-   - Mọi câu hỏi phải đo lường đúng Yêu cầu cần đạt (YCCĐ) của Chương trình GDPT 2018 do Bộ Giáo dục và Đào tạo ban hành, phân hóa đúng mức độ Nhận biết (Biết), Thông hiểu (Hiểu), Vận dụng đã chọn.
-   - TẤT CẢ các câu hỏi tạo ra phải lấy trực tiếp từ đúng Khối lớp, Chủ đề và Bài học đã chọn; tuyệt đối KHÔNG lấy kiến thức ngoài chương trình hoặc của bài học khác.
+2. **BÁM SÁT YÊU CẦU CẦN ĐẠT (YCCĐ) CỦA BỘ GIÁO DỤC VÀ ĐÀO TẠO & ĐÚNG CẤP ĐỘ NHẬN THỨC:**
+   - Đo lường đúng Yêu cầu cần đạt (YCCĐ) của bài học, phân hóa đúng số lượng câu ở các mức độ Nhận biết (Biết), Thông hiểu (Hiểu), Vận dụng đã yêu cầu.
+   - Tạo ĐÚNG và ĐỦ số lượng câu hỏi cho từng bài học đã liệt kê.
 
 3. **4 PHƯƠNG ÁN TRẢ LỜI A, B, C, D PHẢI CÓ ĐỘ DÀI TƯƠNG ĐỒNG:**
    - Độ dài (số từ và số kí tự) của 4 phương án A, B, C, D PHẢI TƯƠNG ĐỒNG NHAU, đồng đều về cấu trúc ngữ pháp (cùng dạng cụm danh từ, cụm động từ hoặc mệnh đề).
@@ -935,20 +1125,23 @@ Nhiệm vụ của bạn là tạo ra một đề kiểm tra hoàn chỉnh bằn
 
 5. **ĐÁP ÁN NGẪU NHIÊN VÀ PHÂN BỔ ĐỒNG ĐỀU:**
    - Vị trí đáp án đúng (A, B, C hoặc D) phân bổ ngẫu nhiên và đồng đều trong toàn đề thi.
-   - Đối với câu hỏi Đúng/Sai: phân bổ cân bằng giữa nhận định Đúng (true) và Sai (false) theo đúng YCCĐ.
+   - Đối với câu hỏi Đúng/Sai: phân bổ cân bằng giữa nhận định Đúng (true) và Sai (false) theo đúng kiến thức cốt lõi của bài.
+
+6. **GIẢI THÍCH NGẮN GỌN, CHÍNH XÁC THEO BÀI HỌC:**
+   - Trường "explanation" giải thích ngắn gọn căn cứ vào kiến thức cốt lõi của bài học trong SGK Kết nối tri thức với cuộc sống; trường "textbookPage" ghi đúng khoảng trang và tên bài học đã cung cấp ở trên (KHÔNG tự bịa số trang khác).
 
 ======================================================================
 CÁC QUY TẮC SƯ PHẠM BỔ TRỢ:
 ======================================================================
-- Chỉ có 1 phương án đúng duy nhất; các phương án nhiễu hợp lý, khoa học.
+- Chỉ có 1 phương án đúng duy nhất; các phương án nhiễu hợp lý, khoa học, cùng thuộc phạm vi bài học hoặc kiến thức phổ thông quen thuộc (không bịa thuật ngữ vô nghĩa).
 - TUYỆT ĐỐI KHÔNG đưa chữ cái A., B., C., D. vào bên trong nội dung văn bản của phương án.
 - TUYỆT ĐỐI KHÔNG dùng các phương án phụ thuộc vị trí như "Cả A và B đều đúng", "Tất cả các đáp án trên".
 - Trường "answer" của câu hỏi trắc nghiệm PHẢI CHỈ CHỨA DUY NHẤT một chữ cái in hoa 'A', 'B', 'C', hoặc 'D'.
-- Khi câu hỏi có chứa đoạn mã nguồn (Python, HTML, CSS, C++), trình bày mỗi lệnh/thẻ trên 1 dòng riêng bằng ký tự xuống dòng (\\n) và thụt lề đúng chuẩn (4 dấu cách) để hệ thống tự động dựng bảng mã nguồn có đánh số dòng (Dòng | Python / HTML / CSS) dạng ảnh rõ nét.
+- Khi câu hỏi có chứa đoạn mã nguồn (Python, HTML, CSS, SQL), trình bày mỗi lệnh/thẻ trên 1 dòng riêng bằng ký tự xuống dòng (\\n) và thụt lề đúng chuẩn (4 dấu cách).
 - Thời gian làm bài: ${options.duration} phút.
 ${options.title ? `- Tiêu đề đề kiểm tra bắt buộc: "${options.title.trim()}"` : ''}
 
-DANH SÁCH CÁC PHẦN NỘI DUNG ĐỀ THI ĐƯỢC YÊU CẦU:
+DANH SÁCH CÁC BÀI HỌC VÀ NỘI DUNG CỐT LÕI ĐƯỢC YÊU CẦU:
 ${contentBlocksPrompt}
 
 Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
@@ -959,6 +1152,7 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
         {
           responseMimeType: 'application/json',
           responseSchema: testSchema,
+          temperature: 0.2,
         },
         DEFAULT_CANDIDATE_MODELS,
         'GenerateTest'
@@ -979,22 +1173,47 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
         testData.title = options.title.trim();
       }
 
-      // Bổ sung thông tin số trang và căn cứ SGK cho từng câu hỏi
-      const firstBlock = options.contentBlocks[0];
-      const defaultGrade = firstBlock?.grade || 'Lớp 12';
+      // Khóa căn cứ SGK & số trang vào đúng danh sách các bài học đã yêu cầu (chống AI bịa số trang hoặc lệch bài)
+      const pickBestBlockRef = (qText: string, extraText: string) => {
+        if (resolvedBlockRefs.length === 1) {
+          return resolvedBlockRefs[0].textbookRef;
+        }
+        const combined = `${qText || ''} ${extraText || ''}`.toLowerCase();
+        let bestRef = resolvedBlockRefs[0].textbookRef;
+        let bestScore = -1;
+        for (const item of resolvedBlockRefs) {
+          let score = 0;
+          const concepts = item.effectiveCoreConcepts || [];
+          for (const c of concepts) {
+            const cw = String(c).toLowerCase().trim();
+            if (cw.length > 2 && combined.includes(cw)) score += 6;
+          }
+          const lessonWords = item.textbookRef.lessonName
+            .toLowerCase()
+            .replace(/bài\s+\d+:\s*/i, '')
+            .split(/[\s,.;:()/-]+/);
+          for (const w of lessonWords) {
+            if (w.length > 2 && combined.includes(w)) score += 3;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            bestRef = item.textbookRef;
+          }
+        }
+        return bestRef;
+      };
 
       testData.multipleChoiceQuestions = (testData.multipleChoiceQuestions || []).map((q: any) => {
-        const citation = findTextbookReferenceForQuestion(
-          q.question, 
-          q.options ? Object.values(q.options).join(' ') : '',
-          defaultGrade
+        const ref = pickBestBlockRef(
+          q.question,
+          q.options ? Object.values(q.options).join(' ') : ''
         );
-        const resolvedPage = q.textbookPage || citation.fullCitation;
+        const resolvedPage = ref.fullCitation;
         let finalExpl = (q.explanation || '').trim();
         if (!finalExpl) {
-          finalExpl = `Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): Phương án ${q.answer} là đáp án chính xác.`;
+          finalExpl = `Căn cứ theo kiến thức cốt lõi tại ${ref.pageRange}, ${ref.textbookTitle} (${ref.lessonName}): Phương án ${q.answer} là đáp án chính xác.`;
         } else if (!/trang\s+\d+/i.test(finalExpl)) {
-          finalExpl = `[Căn cứ: ${citation.pageRange}, ${citation.textbookTitle} - ${citation.lessonName}] ${finalExpl}`;
+          finalExpl = `[Căn cứ: ${ref.pageRange}, ${ref.textbookTitle} - ${ref.lessonName}] ${finalExpl}`;
         }
         return {
           ...q,
@@ -1004,22 +1223,23 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
       });
 
       testData.trueFalseQuestions = (testData.trueFalseQuestions || []).map((tf: any) => {
-        const tfCitation = findTextbookReferenceForQuestion(tf.scenario, '', defaultGrade);
+        const statementsJoined = (tf.statements || []).map((s: any) => s.statement || '').join(' ');
+        const tfRef = pickBestBlockRef(tf.scenario, statementsJoined);
         return {
           ...tf,
-          textbookPage: tf.textbookPage || tfCitation.fullCitation,
+          textbookPage: tfRef.fullCitation,
           statements: (tf.statements || []).map((s: any) => {
-            const sCitation = findTextbookReferenceForQuestion(s.statement, tf.scenario, defaultGrade);
+            const sRef = pickBestBlockRef(s.statement, tf.scenario);
             const isTrue = s.answer === true;
             let sExpl = (s.explanation || '').trim();
             if (!sExpl) {
-              sExpl = `Căn cứ theo nội dung tại ${sCitation.pageRange}, ${sCitation.textbookTitle}: Nhận định này là ${isTrue ? 'ĐÚNG' : 'SAI'}.`;
+              sExpl = `Căn cứ theo kiến thức cốt lõi tại ${sRef.pageRange}, ${sRef.textbookTitle} (${sRef.lessonName}): Nhận định này là ${isTrue ? 'ĐÚNG' : 'SAI'}.`;
             } else if (!/trang\s+\d+/i.test(sExpl)) {
-              sExpl = `[Căn cứ: ${sCitation.pageRange}, ${sCitation.textbookTitle}] ${sExpl}`;
+              sExpl = `[Căn cứ: ${sRef.pageRange}, ${sRef.textbookTitle} - ${sRef.lessonName}] ${sExpl}`;
             }
             return {
               ...s,
-              textbookPage: s.textbookPage || sCitation.fullCitation,
+              textbookPage: sRef.fullCitation,
               explanation: sExpl,
             };
           }),
@@ -1234,7 +1454,9 @@ ${topicsScopeSection ? `\n${topicsScopeSection}\n` : ''}
 ${topicsFocus && String(topicsFocus).trim() ? `- Ghi chú trọng tâm bổ sung: ${String(topicsFocus).trim()}` : ''}
 
 NGUYÊN TẮC BẮT BUỘC PHẢI TUÂN THỦ NGHIÊM NGẶT:
-1. **DỰA VÀO BỘ SÁCH GIÁO KHOA "KẾT NỐI TRI THỨC VỚI CUỘC SỐNG" (NXB GDVN):** Mọi kiến thức, thuật ngữ, ký hiệu, dữ liệu và tình huống phải chuẩn xác theo bộ SGK Kết nối tri thức với cuộc sống.
+1. **CHỈ HỎI KIẾN THỨC CỐT LÕI TRONG BỘ SÁCH GIÁO KHOA "KẾT NỐI TRI THỨC VỚI CUỘC SỐNG" (NXB GDVN) — KHÔNG HỎI NGOÀI SGK, KHÔNG TỰ BỊA ĐẶT:**
+   - Mọi câu hỏi, thuật ngữ, ký hiệu, cú pháp, dữ liệu và tình huống PHẢI nằm trong nội dung cốt lõi của bộ SGK Kết nối tri thức với cuộc sống (GDPT 2018).
+   - TUYỆT ĐỐI KHÔNG đưa kiến thức ngoài SGK, kiến thức đại học, công cụ/thư viện không học trong chương trình hoặc tự bịa ra thuật ngữ, thẻ lệnh, phần mềm, số liệu, năm lịch sử không có thật.
 2. **THEO YÊU CẦU CẦN ĐẠT (YCCĐ) CỦA BỘ GIÁO DỤC VÀ ĐÀO TẠO:** Mỗi câu hỏi phải đánh giá đúng năng lực và Yêu cầu cần đạt trong Chương trình GDPT 2018, phân bố hợp lý các cấp độ Nhận biết, Thông hiểu, Vận dụng.
 3. **CÁC PHƯƠNG ÁN TRẢ LỜI CÓ ĐỘ DÀI TƯƠNG ĐỒNG:** 4 phương án A, B, C, D phải tương đồng về số từ, số kí tự (chênh lệch tối đa 15%–20%) và đồng nhất cấu trúc ngữ pháp; tuyệt đối không để đáp án đúng dài hoặc ngắn bất thường so với 3 phương án nhiễu.
 4. **CUỐI CÂU HỎI TRẮC NGHIỆM TUYỆT ĐỐI KHÔNG CHỨA CHỮ "là gì", "thế nào", "như thế nào", "là":**
@@ -1264,6 +1486,7 @@ Trả về duy nhất đối tượng JSON tuân thủ nghiêm ngặt schema đ�
         {
           responseMimeType: 'application/json',
           responseSchema: testSchema,
+          temperature: 0.2,
         },
         DEFAULT_CANDIDATE_MODELS,
         'TN THPT'
@@ -3130,44 +3353,22 @@ YÊU CẦU BẮT BUỘC:
   });
 
   // ==========================================
-  // AUTH & USER MANAGEMENT APIs
+  // AUTH & USER MANAGEMENT APIs (SERVER-AUTHORITATIVE)
   // ==========================================
 
-  // 12. User Login
+  // 12. User Login (strictly verified against server password hashes)
   app.post('/api/auth/login', (req, res) => {
-    const { username, password, isQuickDemo, clientSyncUser } = req.body || {};
-    if (!isQuickDemo && (!username || !password)) {
+    const { username, password } = req.body || {};
+    if (!username || !password) {
       return res.status(400).json({ error: 'Vui lòng nhập tên đăng nhập và mật khẩu.' });
     }
-    const cleanUser = String(username || 'admin').trim().toLowerCase();
-    const cleanPass = String(password || '').trim();
+    const cleanUser = String(username).trim().toLowerCase();
+    const cleanPass = String(password).trim();
     const allUsers = getSyncedUsers();
 
-    let userIndex = allUsers.findIndex(
+    const userIndex = allUsers.findIndex(
       u => u.username.toLowerCase() === cleanUser || (u.email && u.email.toLowerCase() === cleanUser)
     );
-
-    // If user is not found on server, but client passed clientSyncUser (or if server restarted), restore user!
-    if (userIndex === -1 && clientSyncUser && clientSyncUser.username?.toLowerCase() === cleanUser) {
-      const restoredUser: User = {
-        id: clientSyncUser.id || `USR-TCH-${Date.now().toString().slice(-6)}`,
-        username: clientSyncUser.username,
-        password: clientSyncUser.password || cleanPass,
-        fullName: clientSyncUser.fullName || clientSyncUser.username,
-        email: clientSyncUser.email || '',
-        role: clientSyncUser.role || 'teacher',
-        subject: clientSyncUser.subject || 'Tin học THPT (GDPT 2018)',
-        phone: clientSyncUser.phone || '',
-        createdAt: clientSyncUser.createdAt || new Date().toISOString(),
-        isActive: true,
-        isRoot: false,
-        passwordLastChanged: clientSyncUser.passwordLastChanged
-      };
-      allUsers.push(restoredUser);
-      saveJsonFile(USERS_FILE, allUsers);
-      saveJsonFile(USERS_BACKUP_FILE, allUsers);
-      userIndex = allUsers.length - 1;
-    }
 
     if (userIndex === -1) {
       return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
@@ -3175,56 +3376,77 @@ YÊU CẦU BẮT BUỘC:
 
     const user = allUsers[userIndex];
 
-    // Check password
-    if (!isQuickDemo && user.password && user.password !== cleanPass) {
-      // If server had default password '123' and client has updated password matching cleanPass, auto-heal and sync!
-      if (clientSyncUser && clientSyncUser.password === cleanPass) {
-        user.password = cleanPass;
-        user.passwordLastChanged = clientSyncUser.passwordLastChanged || new Date().toISOString();
-        saveJsonFile(USERS_FILE, allUsers);
-        saveJsonFile(USERS_BACKUP_FILE, allUsers);
-      } else {
-        return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
-      }
+    // Strictly verify password against authoritative server hash — NEVER overwrite from client
+    if (!verifyPassword(cleanPass, user.password)) {
+      return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
     }
 
     if (!user.isActive) {
       return res.status(403).json({ error: 'Tài khoản này hiện đang bị tạm khóa. Vui lòng liên hệ Quản trị viên để kích hoạt.' });
     }
 
-    // Update last login
+    // Update last login and persist
     user.lastLogin = new Date().toISOString();
-    saveJsonFile(USERS_FILE, allUsers);
-    saveJsonFile(USERS_BACKUP_FILE, allUsers);
+    persistUsersToDisk(allUsers);
 
-    const safeUser = { ...user };
-    delete safeUser.password;
-    return res.json({ user: safeUser, token: `token_${user.id}_${Date.now()}` });
+    const token = createSessionToken(user);
+    return res.json({ user: sanitizeUser(user), token });
   });
 
-  // 13. Get all users
+  // 12b. Verify active session & detect cross-device password changes
+  app.get('/api/auth/me', (req, res) => {
+    const auth = resolveAuthenticatedUser(req);
+    if (!auth.user) {
+      if (auth.errorCode === 'PASSWORD_CHANGED') {
+        return res.status(401).json({
+          error: 'Mật khẩu tài khoản đã được thay đổi từ thiết bị khác. Vui lòng đăng nhập lại bằng mật khẩu mới.',
+          code: 'PASSWORD_CHANGED',
+        });
+      }
+      if (auth.errorCode === 'INACTIVE') {
+        return res.status(403).json({
+          error: 'Tài khoản hiện đang bị tạm khóa.',
+          code: 'INACTIVE',
+        });
+      }
+      return res.status(401).json({
+        error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+        code: auth.errorCode || 'SESSION_EXPIRED',
+      });
+    }
+    return res.json({ user: sanitizeUser(auth.user) });
+  });
+
+  // 13. Get all users (authenticated; passwords are NEVER returned)
   app.get('/api/users', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
+
+    const auth = resolveAuthenticatedUser(req);
+    if (!auth.user) {
+      return res.status(401).json({
+        error: auth.errorCode === 'PASSWORD_CHANGED'
+          ? 'Mật khẩu đã được cập nhật từ thiết bị khác. Vui lòng đăng nhập lại.'
+          : 'Vui lòng đăng nhập để xem danh sách tài khoản.',
+        code: auth.errorCode,
+      });
+    }
+
     const allUsers = getSyncedUsers();
-    const callerRole = (req.headers['x-user-role'] || req.query.role || '').toString().trim();
-    const sanitized = allUsers.map(u => {
-      const copy = { ...u };
-      if (callerRole !== 'admin') {
-        delete copy.password;
-      }
-      return copy;
-    });
-    return res.json(sanitized);
+    if (auth.user.role === 'admin') {
+      return res.json(allUsers.map(sanitizeUser));
+    }
+    // Non-admin users only receive their own profile record
+    return res.json([sanitizeUser(auth.user)]);
   });
 
-  // 14. Create teacher account (ADMIN ONLY)
+  // 14. Create teacher/student account (ADMIN ONLY)
   app.post('/api/users', (req, res) => {
-    const callerRole = (req.headers['x-user-role'] || req.body?.callerRole || '').toString().trim();
-    if (callerRole !== 'admin') {
-      return res.status(403).json({ 
-        error: 'Chỉ Quản trị viên mới có quyền thêm tài khoản giáo viên mới.' 
+    const auth = resolveAuthenticatedUser(req);
+    if (!auth.user || auth.user.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Chỉ Quản trị viên đã đăng nhập mới có quyền thêm tài khoản mới.',
       });
     }
 
@@ -3234,6 +3456,11 @@ YÊU CẦU BẮT BUỘC:
     }
 
     const cleanUsername = String(username).trim();
+    const cleanPass = String(password).trim();
+    if (cleanPass.length < 3) {
+      return res.status(400).json({ error: 'Mật khẩu phải có ít nhất 3 ký tự.' });
+    }
+
     const allUsers = getSyncedUsers();
 
     if (allUsers.some(u => u.username.toLowerCase() === cleanUsername.toLowerCase())) {
@@ -3242,101 +3469,52 @@ YÊU CẦU BẮT BUỘC:
 
     const userRole: UserRole = role === 'student' ? 'student' : 'teacher';
     const prefix = userRole === 'student' ? 'USR-STD' : 'USR-TCH';
+    const nowIso = new Date().toISOString();
 
     const newUser: User = {
       id: `${prefix}-${Date.now().toString().slice(-6)}`,
       username: cleanUsername,
-      password: String(password).trim(),
+      password: hashPassword(cleanPass),
       fullName: String(fullName).trim(),
       email: email ? String(email).trim() : '',
       role: userRole,
       subject: subject ? String(subject).trim() : 'Tin học THPT (GDPT 2018)',
       phone: phone ? String(phone).trim() : '',
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      passwordLastChanged: nowIso,
       isActive: true,
-      isRoot: false
+      isRoot: false,
     };
 
     allUsers.push(newUser);
-    saveJsonFile(USERS_FILE, allUsers);
-    saveJsonFile(USERS_BACKUP_FILE, allUsers);
-
-    // Return the created user with password intact for admin convenience
-    return res.status(201).json(newUser);
-  });
-
-  // 14a. Sync users from client cache (guarantees changed passwords & created teachers persist forever)
-  app.post('/api/users/sync', (req, res) => {
+    persistUsersToDisk(allUsers);
     try {
-      const clientUsers = req.body;
-      if (!Array.isArray(clientUsers) || clientUsers.length === 0) {
-        return res.json({ success: true, count: 0 });
-      }
-      const allUsers = getSyncedUsers();
-      let added = 0;
-      let updated = 0;
-      for (const u of clientUsers) {
-        if (!u || !u.id) continue;
-        const cleanUname = (u.username || '').toLowerCase();
-        const existingIndex = allUsers.findIndex(
-          existing => existing.id === u.id || existing.username?.toLowerCase() === cleanUname
-        );
-        if (existingIndex !== -1) {
-          const existing = allUsers[existingIndex];
-          // If client provided a password and it differs:
-          // Update password if client has custom password or newer timestamp
-          if (u.password && u.password !== existing.password) {
-            existing.password = u.password;
-            if (u.passwordLastChanged) {
-              existing.passwordLastChanged = u.passwordLastChanged;
-            }
-            updated++;
-          }
-          if (u.fullName && u.fullName !== existing.fullName) {
-            existing.fullName = u.fullName;
-            updated++;
-          }
-          if (u.role && u.role !== existing.role && !existing.isRoot) {
-            existing.role = u.role;
-            updated++;
-          }
-          if (u.email && !existing.email) existing.email = u.email;
-          if (u.phone && !existing.phone) existing.phone = u.phone;
-          if (u.subject && !existing.subject) existing.subject = u.subject;
-        } else {
-          allUsers.push({
-            id: u.id,
-            username: u.username,
-            password: u.password || '123',
-            fullName: u.fullName || u.username,
-            email: u.email || '',
-            role: u.role || 'teacher',
-            subject: u.subject || 'Tin học THPT (GDPT 2018)',
-            phone: u.phone || '',
-            createdAt: u.createdAt || new Date().toISOString(),
-            isActive: u.isActive !== false,
-            isRoot: Boolean(u.isRoot),
-            passwordLastChanged: u.passwordLastChanged
-          });
-          added++;
-        }
-      }
-      if (added > 0 || updated > 0) {
-        saveJsonFile(USERS_FILE, allUsers);
-        saveJsonFile(USERS_BACKUP_FILE, allUsers);
-      }
-      return res.json({ success: true, added, updated, total: allUsers.length });
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message });
-    }
+      broadcastEvent('users:updated', { action: 'created', userId: newUser.id });
+    } catch (_) {}
+
+    return res.status(201).json(sanitizeUser(newUser));
   });
 
-  // 14b. Change Password for Admin or User
+  // 14a. Legacy /api/users/sync endpoint: NEVER allows any client to overwrite passwords on the server
+  app.post('/api/users/sync', (req, res) => {
+    const allUsers = getSyncedUsers();
+    return res.json({ success: true, added: 0, updated: 0, total: allUsers.length });
+  });
+
+  // 14b. Change Password for Admin or Teacher (server-authoritative + cross-device SSE sync)
   app.post('/api/auth/change-password', (req, res) => {
     try {
+      const auth = resolveAuthenticatedUser(req);
+      if (!auth.user) {
+        return res.status(401).json({
+          error: auth.errorCode === 'PASSWORD_CHANGED'
+            ? 'Mật khẩu tài khoản đã thay đổi từ thiết bị khác. Vui lòng đăng nhập lại bằng mật khẩu mới.'
+            : 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.',
+          code: auth.errorCode,
+        });
+      }
+
       const { userId, oldPassword, newPassword, confirmPassword } = req.body || {};
-      const callerUserId = (req.headers['x-user-id'] || req.body?.callerUserId || '').toString().trim();
-      const callerRole = (req.headers['x-user-role'] || req.body?.callerRole || '').toString().trim();
 
       if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length === 0) {
         return res.status(400).json({ error: 'Vui lòng nhập mật khẩu mới.' });
@@ -3352,47 +3530,70 @@ YÊU CẦU BẮT BUỘC:
       }
 
       const allUsers = getSyncedUsers();
-      // Target user ID or find admin by default
-      const targetId = (userId || callerUserId || 'USR-ADMIN-01').toString().trim();
-      const userIndex = allUsers.findIndex(u => 
-        u.id === targetId || 
-        (targetId === 'admin' && (u.username.toLowerCase() === 'admin' || u.role === 'admin'))
+      const targetId = String(userId || auth.user.id).trim();
+      const userIndex = allUsers.findIndex(
+        u =>
+          u.id === targetId ||
+          (targetId.toLowerCase() === 'admin' && (u.username.toLowerCase() === 'admin' || u.role === 'admin'))
       );
 
       if (userIndex === -1) {
         return res.status(404).json({ error: 'Không tìm thấy tài khoản người dùng.' });
       }
 
-      const user = allUsers[userIndex];
+      const targetUser = allUsers[userIndex];
+      const isSelfChange = auth.user.id === targetUser.id;
+      const isCallerAdmin = auth.user.role === 'admin';
 
-      // If user is changing password, verify old password
-      if (oldPassword !== undefined && oldPassword !== '') {
-        const cleanOldPass = String(oldPassword).trim();
-        const currentPass = user.password || '123';
-        if (cleanOldPass !== currentPass) {
-          return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác. Vui lòng kiểm tra lại.' });
-        }
-      } else if (callerRole !== 'admin' && callerUserId !== user.id) {
+      // Students are not allowed to change passwords
+      if (auth.user.role === 'student') {
+        return res.status(403).json({ error: 'Tài khoản học sinh không có quyền đổi mật khẩu.' });
+      }
+
+      // Non-admin can ONLY change their own password
+      if (!isCallerAdmin && !isSelfChange) {
         return res.status(403).json({ error: 'Bạn không có quyền đổi mật khẩu cho tài khoản này.' });
       }
 
-      if (user.password && user.password === cleanNewPass) {
+      // Self password change ALWAYS requires verifying current password
+      if (isSelfChange) {
+        const cleanOldPass = String(oldPassword || '').trim();
+        if (!cleanOldPass || !verifyPassword(cleanOldPass, targetUser.password)) {
+          return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác. Vui lòng kiểm tra lại.' });
+        }
+      } else if (oldPassword !== undefined && String(oldPassword).trim() !== '') {
+        const cleanOldPass = String(oldPassword).trim();
+        if (!verifyPassword(cleanOldPass, targetUser.password)) {
+          return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác. Vui lòng kiểm tra lại.' });
+        }
+      }
+
+      if (verifyPassword(cleanNewPass, targetUser.password)) {
         return res.status(400).json({ error: 'Mật khẩu mới không được trùng với mật khẩu hiện tại.' });
       }
 
-      user.password = cleanNewPass;
-      user.passwordLastChanged = new Date().toISOString();
-      allUsers[userIndex] = user;
-      saveJsonFile(USERS_FILE, allUsers);
-      saveJsonFile(USERS_BACKUP_FILE, allUsers);
+      const changedAt = new Date().toISOString();
+      targetUser.password = hashPassword(cleanNewPass);
+      targetUser.passwordLastChanged = changedAt;
+      allUsers[userIndex] = targetUser;
+      persistUsersToDisk(allUsers);
 
-      const safeUser = { ...user };
-      delete safeUser.password;
-      return res.json({ 
-        success: true, 
-        message: `Đổi mật khẩu cho tài khoản "${user.fullName}" thành công!`,
-        user: safeUser,
-        newPassword: cleanNewPass
+      // Broadcast cross-device event so all other devices immediately sync / invalidate stale sessions
+      try {
+        broadcastEvent('user:password_changed', {
+          userId: targetUser.id,
+          username: targetUser.username,
+          passwordLastChanged: changedAt,
+        });
+        broadcastEvent('users:updated', { action: 'password_changed', userId: targetUser.id });
+      } catch (_) {}
+
+      const freshToken = isSelfChange ? createSessionToken(targetUser) : undefined;
+      return res.json({
+        success: true,
+        message: `Đổi mật khẩu cho tài khoản "${targetUser.fullName}" thành công và đã đồng bộ trên toàn hệ thống!`,
+        user: sanitizeUser(targetUser),
+        token: freshToken,
       });
     } catch (err: any) {
       console.error('Change password error:', err);
@@ -3400,11 +3601,15 @@ YÊU CẦU BẮT BUỘC:
     }
   });
 
-  // 15. Update user profile / status / password
+  // 15. Update user profile / status / password (server-authoritative)
   app.put('/api/users/:id', (req, res) => {
+    const auth = resolveAuthenticatedUser(req);
+    if (!auth.user) {
+      return res.status(401).json({ error: 'Vui lòng đăng nhập lại để thực hiện thao tác này.', code: auth.errorCode });
+    }
+
     const targetId = req.params.id;
-    const callerRole = req.headers['x-user-role'] || req.body?.callerRole;
-    const callerUserId = req.headers['x-user-id'] || req.body?.callerUserId;
+    const isCallerAdmin = auth.user.role === 'admin';
     const allUsers = getSyncedUsers();
 
     const userIndex = allUsers.findIndex(u => u.id === targetId);
@@ -3414,23 +3619,28 @@ YÊU CẦU BẮT BUỘC:
 
     const user = allUsers[userIndex];
 
-    // Non-admin can only update their own profile and cannot change role or active status
-    if (callerRole !== 'admin' && callerUserId !== targetId) {
+    // Non-admin can only update their own profile and cannot change role, active status, or password here
+    if (!isCallerAdmin && auth.user.id !== targetId) {
       return res.status(403).json({ error: 'Bạn không có quyền chỉnh sửa tài khoản này.' });
     }
 
-    const { fullName, email, subject, phone, isActive, password, role } = req.body;
+    const { fullName, email, subject, phone, isActive, password, role } = req.body || {};
+    let passwordChanged = false;
     if (fullName) user.fullName = String(fullName).trim();
     if (email !== undefined) user.email = String(email).trim();
     if (subject !== undefined) user.subject = String(subject).trim();
     if (phone !== undefined) user.phone = String(phone).trim();
-    if (password) user.password = String(password).trim();
-    if (callerRole === 'admin' && role && !user.isRoot && (role === 'teacher' || role === 'student')) {
+    if (isCallerAdmin && password && String(password).trim().length >= 3) {
+      user.password = hashPassword(String(password).trim());
+      user.passwordLastChanged = new Date().toISOString();
+      passwordChanged = true;
+    }
+    if (isCallerAdmin && role && !user.isRoot && (role === 'teacher' || role === 'student')) {
       user.role = role;
     }
 
     // Only Admin can change isActive status
-    if (callerRole === 'admin' && isActive !== undefined) {
+    if (isCallerAdmin && isActive !== undefined) {
       if (user.isRoot && isActive === false) {
         return res.status(400).json({ error: 'Không thể khóa tài khoản Quản trị viên gốc của hệ thống.' });
       }
@@ -3438,23 +3648,33 @@ YÊU CẦU BẮT BUỘC:
     }
 
     allUsers[userIndex] = user;
-    saveJsonFile(USERS_FILE, allUsers);
+    persistUsersToDisk(allUsers);
 
-    const safeUser = { ...user };
-    delete safeUser.password;
-    return res.json(safeUser);
+    try {
+      if (passwordChanged) {
+        broadcastEvent('user:password_changed', {
+          userId: user.id,
+          username: user.username,
+          passwordLastChanged: user.passwordLastChanged,
+        });
+      }
+      broadcastEvent('users:updated', { action: 'updated', userId: user.id });
+    } catch (_) {}
+
+    const freshToken = passwordChanged && auth.user.id === user.id ? createSessionToken(user) : undefined;
+    return res.json(freshToken ? { ...sanitizeUser(user), token: freshToken } : sanitizeUser(user));
   });
 
-  // 16. Delete teacher account (ADMIN ONLY)
+  // 16. Delete teacher/student account (ADMIN ONLY)
   app.delete('/api/users/:id', (req, res) => {
-    const targetId = req.params.id;
-    const callerRole = req.headers['x-user-role'] || req.query.callerRole;
-    if (callerRole !== 'admin') {
-      return res.status(403).json({ 
-        error: 'Chỉ Quản trị viên mới có quyền xoá tài khoản giáo viên.' 
+    const auth = resolveAuthenticatedUser(req);
+    if (!auth.user || auth.user.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Chỉ Quản trị viên mới có quyền xoá tài khoản.',
       });
     }
 
+    const targetId = req.params.id;
     const allUsers = getSyncedUsers();
     const targetUser = allUsers.find(u => u.id === targetId);
     if (!targetUser) {
@@ -3466,24 +3686,27 @@ YÊU CẦU BẮT BUỘC:
     }
 
     const updated = allUsers.filter(u => u.id !== targetId);
-    saveJsonFile(USERS_FILE, updated);
+    persistUsersToDisk(updated);
+    try {
+      broadcastEvent('users:updated', { action: 'deleted', userId: targetId });
+    } catch (_) {}
     return res.json({ success: true, message: `Đã xoá tài khoản ${targetUser.fullName} thành công.` });
   });
 
-  // 17. Reset default accounts
+  // 17. Reset default accounts (ADMIN ONLY)
   app.post('/api/auth/reset-default-users', (req, res) => {
-    const callerRole = req.headers['x-user-role'] || req.body?.callerRole;
-    if (callerRole !== 'admin') {
+    const auth = resolveAuthenticatedUser(req);
+    if (!auth.user || auth.user.role !== 'admin') {
       return res.status(403).json({ error: 'Chỉ Quản trị viên mới có quyền thiết lập lại tài khoản mẫu.' });
     }
-    saveJsonFile(USERS_FILE, INITIAL_DEFAULT_USERS);
-    return res.json({ 
-      success: true, 
-      users: INITIAL_DEFAULT_USERS.map(u => {
-        const c = { ...u };
-        delete c.password;
-        return c;
-      })
+    const defaults = buildInitialDefaultUsers();
+    persistUsersToDisk(defaults);
+    try {
+      broadcastEvent('users:updated', { action: 'reset' });
+    } catch (_) {}
+    return res.json({
+      success: true,
+      users: defaults.map(sanitizeUser),
     });
   });
 

@@ -615,6 +615,9 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
           numMultipleChoice: distributeDifficulty(mcForLesson, difficultyMode),
           numTrueFalse: tfForLesson,
           numEssay: distributeDifficulty(essayForLesson, difficultyMode),
+          coreConcepts: lesson.coreConcepts,
+          coreSummary: lesson.coreSummary,
+          requirementSummary: lesson.requirementSummary,
         });
       }
     });

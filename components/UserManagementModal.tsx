@@ -50,7 +50,6 @@ export const UserManagementModal: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'create_teacher' | 'teachers_list' | 'profile' | 'login'>('teachers_list');
   const [searchQuery, setSearchQuery] = useState('');
-  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null);
 
   // Login form state
@@ -141,32 +140,6 @@ export const UserManagementModal: React.FC<Props> = ({
       }
     } catch (err: any) {
       setLoginError(err.message || 'Đăng nhập không thành công.');
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
-  const handleQuickLogin = async (role: 'admin' | 'teacher' | 'student', targetUser?: User) => {
-    try {
-      setLoginLoading(true);
-      setLoginError(null);
-      const user = authService.quickSwitchUser(role, targetUser);
-      onUserChanged(user);
-      const roleLabel =
-        user.role === 'admin'
-          ? 'Quản trị viên'
-          : user.role === 'student'
-          ? 'Học sinh Ôn luyện'
-          : 'Giáo viên';
-      showNotification(`Đã chuyển sang vai trò: ${user.fullName} (${roleLabel})`);
-      await loadUsersList();
-      if (user.role === 'admin') {
-        setActiveTab('teachers_list');
-      } else {
-        setActiveTab('profile');
-      }
-    } catch (err: any) {
-      setLoginError(err.message || 'Chuyển tài khoản thất bại.');
     } finally {
       setLoginLoading(false);
     }
@@ -924,17 +897,10 @@ export const UserManagementModal: React.FC<Props> = ({
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                   <span className="text-slate-400">Mật khẩu: </span>
-                                  <span className="font-mono font-bold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
-                                    {visiblePasswords[t.id] ? (t.password || '123') : '••••••'}
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                    <Lock className="w-3 h-3" />
+                                    Đã mã hóa &amp; đồng bộ
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setVisiblePasswords(p => ({ ...p, [t.id]: !p[t.id] }))}
-                                    className="p-1 text-slate-400 hover:text-slate-700 rounded transition"
-                                    title={visiblePasswords[t.id] ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                                  >
-                                    {visiblePasswords[t.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                  </button>
                                 </div>
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="text-slate-400">Tổ bộ môn: </span>
@@ -976,14 +942,19 @@ export const UserManagementModal: React.FC<Props> = ({
 
                           {/* Action Buttons */}
                           <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                            {/* Quick login switch */}
+                            {/* Switch account via real password login */}
                             <button
-                              onClick={() => handleQuickLogin(t.role === 'student' ? 'student' : 'teacher', t)}
+                              onClick={() => {
+                                setLoginUsername(t.username);
+                                setLoginPassword('');
+                                setLoginError(null);
+                                setActiveTab('login');
+                              }}
                               className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-2xs"
-                              title="Chuyển sang làm việc với tài khoản này"
+                              title="Chuyển sang đăng nhập bằng tài khoản này"
                             >
                               <LogIn className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Vào việc</span>
+                              <span className="hidden sm:inline">Đăng nhập</span>
                             </button>
 
                             {/* Change Password (not for student accounts) */}
@@ -1220,31 +1191,11 @@ export const UserManagementModal: React.FC<Props> = ({
                 </button>
               </form>
 
-              {/* Quick switch demo roles */}
-              <div className="bg-slate-100 p-4 rounded-2xl border border-slate-200 space-y-2">
-                <span className="text-xs font-bold text-slate-700 block mb-1">
-                  ⚡ Chọn nhanh tài khoản có sẵn trong hệ thống:
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                <span>
+                  Mật khẩu của tất cả tài khoản (bao gồm Quản trị viên và Giáo viên) được xác thực trực tiếp trên máy chủ và đồng bộ tức thời trên mọi thiết bị.
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('admin')}
-                  className="w-full p-2.5 bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs font-bold transition flex items-center justify-between shadow-2xs"
-                >
-                  <span>👑 Thầy Mai Thanh Vũ (Quản trị viên)</span>
-                  <span className="text-[10px] text-amber-800 font-mono">admin / 123</span>
-                </button>
-
-                {teachersList.map(t => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => handleQuickLogin('teacher', t)}
-                    className="w-full p-2.5 bg-white hover:bg-sky-50 border border-sky-300 text-sky-900 rounded-xl text-xs font-bold transition flex items-center justify-between shadow-2xs"
-                  >
-                    <span>👨‍🏫 {t.fullName} ({t.subject || 'Giáo viên'})</span>
-                    <span className="text-[10px] text-sky-800 font-mono">{t.username}</span>
-                  </button>
-                ))}
               </div>
             </div>
           )}

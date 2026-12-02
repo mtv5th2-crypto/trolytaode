@@ -5,13 +5,18 @@ import { idbGetAllExams, idbPutExam, idbPutExamsBulk, idbDeleteExam } from './ex
 
 export function getAuthHeaders(userOverride?: User | null): Record<string, string> {
   const user = userOverride !== undefined ? userOverride : authService.getCurrentUser();
-  if (!user) return {};
-  return {
-    'x-user-id': user.id,
-    'x-user-role': user.role,
-    'x-user-name': encodeURIComponent(user.fullName),
-    'x-user-username': user.username,
-  };
+  const token = authService.getAuthToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (user) {
+    headers['x-user-id'] = user.id;
+    headers['x-user-role'] = user.role;
+    headers['x-user-name'] = encodeURIComponent(user.fullName);
+    headers['x-user-username'] = user.username;
+  }
+  return headers;
 }
 
 /**

@@ -71,10 +71,12 @@ const App: React.FC = () => {
     return () => unsub();
   }, []);
 
-  // Hydrate persistent state on startup, sync users & exams, and restore active working draft across PC & Mobile
+  // Hydrate persistent state on startup, verify active session, and restore active working draft across PC & Mobile
   useEffect(() => {
     let cancelled = false;
-    authService.syncUsersToServer().catch(() => {});
+    if (currentUser) {
+      authService.verifySession().catch(() => {});
+    }
 
     const hydrateWorkingExam = async () => {
       if (!currentUser) return;
@@ -164,7 +166,17 @@ const App: React.FC = () => {
       eventSource.onmessage = (event) => {
         try {
           const parsed = JSON.parse(event.data);
-          if (parsed.type === 'submission:created' || parsed.type === 'submission_created') {
+          if (parsed.type === 'user:password_changed') {
+            const active = authService.getCurrentUser();
+            if (
+              active &&
+              parsed.data?.userId === active.id &&
+              parsed.data?.passwordLastChanged &&
+              parsed.data.passwordLastChanged !== active.passwordLastChanged
+            ) {
+              authService.verifySession().catch(() => {});
+            }
+          } else if (parsed.type === 'submission:created' || parsed.type === 'submission_created') {
             setTotalSubmissionsCount(prev => prev + 1);
           } else if (
             parsed.type === 'exam:created' ||
@@ -224,7 +236,9 @@ const App: React.FC = () => {
     // 3. Mobile wake / tab focus / network reconnect listeners
     const handleVisibilityOrWake = () => {
       if (document.visibilityState === 'visible') {
-        authService.syncUsersToServer().catch(() => {});
+        if (authService.getCurrentUser()) {
+          authService.verifySession().catch(() => {});
+        }
         syncCrossDeviceData();
       }
     };

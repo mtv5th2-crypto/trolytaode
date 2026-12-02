@@ -440,20 +440,78 @@ export const TEXTBOOK_LESSONS_KNOWLEDGE: Record<string, Record<string, Record<st
       },
       'Bài 20: Thực hành tạo lập các bảng có khoá ngoài': {
         textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
-        coreConcepts: ['FOREIGN KEY', 'REFERENCES', 'Ràng buộc toàn vẹn'],
-        keyFacts: `1. Thiết lập khóa ngoại liên kết giữa các bảng để bảo đảm tính toàn vẹn tham chiếu.`,
+        coreConcepts: ['FOREIGN KEY', 'REFERENCES', 'Ràng buộc toàn vẹn tham chiếu', 'Liên kết giữa các bảng'],
+        keyFacts: `1. Thiết lập khóa ngoại (Foreign Key) liên kết với khóa chính của bảng tham chiếu để bảo đảm tính toàn vẹn tham chiếu.
+2. Tạo bảng có khóa ngoài bằng giao diện trong HeidiSQL hoặc câu lệnh SQL (FOREIGN KEY ... REFERENCES ...).`,
+      },
+      'Bài 21: Thực hành cập nhật và truy xuất dữ liệu các bảng': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Cập nhật dữ liệu (thêm, sửa, xóa bản ghi)', 'Truy xuất dữ liệu đơn giản', 'Lọc và sắp xếp dữ liệu', 'HeidiSQL'],
+        keyFacts: `1. Thao tác cập nhật dữ liệu cho một bảng đơn trong HeidiSQL: thêm bản ghi mới (Insert), chỉnh sửa giá trị trường (Update), xóa bản ghi (Delete).
+2. Truy xuất dữ liệu trong một bảng: hiển thị toàn bộ bảng, sắp xếp theo thứ tự tăng dần/giảm dần (ORDER BY) và lọc bản ghi theo điều kiện (WHERE).`,
+      },
+      'Bài 22: Thực hành cập nhật bảng dữ liệu có tham chiếu': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Cập nhật bảng có khóa ngoài', 'Tính toàn vẹn tham chiếu', 'Ngăn chặn lỗi khóa ngoài'],
+        keyFacts: `1. Khi thêm hoặc sửa bản ghi ở bảng có khóa ngoài, giá trị trường khóa ngoài PHẢI tồn tại trong bảng được tham chiếu (nếu không hệ quản trị CSDL sẽ báo lỗi vi phạm toàn vẹn tham chiếu).
+2. Khi xóa bản ghi ở bảng tham chiếu, cần chú ý các bản ghi đang liên kết ở bảng con để không phá vỡ liên kết dữ liệu.`,
+      },
+      'Bài 23: Thực hành truy xuất dữ liệu qua liên kết các bảng': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Truy vấn nhiều bảng', 'INNER JOIN', 'Liên kết bảng qua khóa chính - khóa ngoài'],
+        keyFacts: `1. Truy xuất thông tin tổng hợp từ hai hay nhiều bảng có quan hệ liên kết thông qua trường khóa chính và khóa ngoài tương ứng.
+2. Sử dụng mệnh đề JOIN (INNER JOIN ... ON ...) kết hợp SELECT, WHERE, ORDER BY để lọc và hiển thị các trường cần thiết từ nhiều bảng.`,
+      },
+      'Bài 24: Thực hành sao lưu dữ liệu': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Sao lưu CSDL (Backup / Export SQL)', 'Phục hồi CSDL (Restore / Import SQL)', 'An toàn dữ liệu'],
+        keyFacts: `1. Sao lưu (Backup) cơ sở dữ liệu trong HeidiSQL bằng cách xuất cấu trúc và dữ liệu CSDL ra tệp kịch bản .sql (Export database as SQL).
+2. Phục hồi (Restore) cơ sở dữ liệu từ tệp sao lưu .sql khi xảy ra sự cố mất hoặc hỏng dữ liệu.`,
       },
     },
     'Chủ đề 7: Phần mềm chỉnh sửa ảnh và làm video': {
       'Bài 25: Phần mềm chỉnh sửa ảnh': {
         textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
-        coreConcepts: ['GIMP', 'Giao diện và công cụ chọn ảnh'],
-        keyFacts: `1. Phần mềm GIMP là phần mềm nguồn mở chỉnh sửa ảnh raster mạnh mẽ.`,
+        coreConcepts: ['Phần mềm GIMP', 'Ảnh số', 'Độ phân giải (DPI/PPI)', 'Phóng to, thu nhỏ, cắt, xoay ảnh', 'Xuất ảnh (Export)'],
+        keyFacts: `1. GIMP là phần mềm mã nguồn mở miễn phí dùng để chỉnh sửa ảnh số.
+2. Các thao tác cơ bản trong GIMP: mở tệp ảnh, thay đổi kích thước ảnh (Scale Image), cắt ảnh (Crop), xoay ảnh (Rotate), lưu tệp dự án (.xcf) và xuất tệp ảnh (.jpg, .png).`,
       },
       'Bài 26: Công cụ tinh chỉnh màu sắc và công cụ chọn': {
         textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
-        coreConcepts: ['Brightness/Contrast', 'Color Balance', 'Lasso, Fuzzy Select'],
-        keyFacts: `1. Sử dụng các công cụ chọn vùng ảnh và tinh chỉnh độ sáng tối, độ bão hòa màu sắc.`,
+        coreConcepts: ['Color Balance', 'Hue-Saturation', 'Brightness-Contrast', 'Công cụ chọn vùng (Rectangle, Ellipse, Free Select, Fuzzy Select)'],
+        keyFacts: `1. Tinh chỉnh màu sắc ảnh trong GIMP: cân bằng màu (Color Balance), chỉnh tông màu và độ bão hòa (Hue-Saturation), chỉnh độ sáng và độ tương phản (Brightness-Contrast).
+2. Các công cụ chọn vùng ảnh: chọn hình chữ nhật, hình elip, chọn tự do (Free Select/Lasso), chọn theo vùng màu tương đồng (Fuzzy Select).`,
+      },
+      'Bài 27: Công cụ vẽ và một số ứng dụng': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Công cụ vẽ (Paintbrush, Pencil, Eraser, Bucket Fill, Gradient)', 'Clone', 'Healing', 'Tẩy xóa chi tiết thừa', 'Lớp ảnh (Layer)'],
+        keyFacts: `1. Các công cụ vẽ cơ bản trong GIMP: bút vẽ (Paintbrush), tẩy (Eraser), tô màu vùng (Bucket Fill), tô màu chuyển sắc (Gradient).
+2. Ứng dụng công cụ Clone (nhân bản vùng ảnh) và Healing (chữa lỗi ảnh) để xóa khuyết điểm, tẩy chi tiết thừa và phục chế ảnh cũ.
+3. Làm việc với lớp ảnh (Layer) để tách nền, ghép ảnh và chỉnh sửa từng thành phần độc lập.`,
+      },
+      'Bài 28: Tạo ảnh động': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Ảnh động (GIF)', 'Khung hình (Frame)', 'Lớp ảnh làm khung hình', 'Hiệu ứng chuyển động', 'Thời gian trễ khung hình'],
+        keyFacts: `1. Ảnh động (định dạng .gif) được tạo thành từ chuỗi các khung hình (Frame) hiển thị nối tiếp nhau theo thời gian.
+2. Trong GIMP, mỗi lớp ảnh (Layer) tương ứng với một khung hình; có thể xem trước ảnh động (Filters -> Animation -> Playback) và xuất tệp GIF với tùy chọn lặp lại (Loop forever) và thời gian trễ giữa các khung hình.`,
+      },
+      'Bài 29: Khám phá phần mềm làm phim': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Phần mềm làm phim (VideoPad)', 'Dự án phim', 'Thanh thời gian (Timeline)', 'Rãnh hình (Video Track)', 'Rãnh tiếng (Audio Track)', 'Tư liệu (Clip)'],
+        keyFacts: `1. Giao diện phần mềm làm phim (như VideoPad) gồm các khu vực chính: ngăn chứa tư liệu (ảnh, video, âm thanh), cửa sổ xem trước (Preview) và khu vực biên tập theo trục thời gian (Timeline/Storyboard).
+2. Các thao tác cơ bản: tạo dự án phim mới, nhập tư liệu ảnh/video/âm thanh, sắp xếp các phân cảnh trên trục thời gian và lưu dự án.`,
+      },
+      'Bài 30: Biên tập phim': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Cắt ghép đoạn phim (Split/Trim)', 'Hiệu ứng chuyển cảnh (Transition)', 'Chèn tiêu đề và phụ đề (Text/Subtitle)', 'Chỉnh sửa âm thanh', 'Xuất phim (Export Video)'],
+        keyFacts: `1. Các thao tác biên tập phim: cắt bỏ đoạn thừa, tách đoạn video, điều chỉnh thời lượng hiển thị ảnh/clip.
+2. Làm sinh động đoạn phim: thêm hiệu ứng chuyển cảnh (Transition), chèn chữ/tiêu đề/phụ đề, lồng nhạc nền hoặc lời bình và cân chỉnh âm lượng.
+3. Xuất bản sản phẩm phim hoàn chỉnh sang định dạng video phổ biến (như .mp4).`,
+      },
+      'Bài 31: Thực hành tạo phim hoạt hình': {
+        textbookFile: 'SGK_TinHoc_11_KetNoiTriThuc.pdf',
+        coreConcepts: ['Kịch bản phim hoạt hình', 'Chuỗi ảnh tĩnh thành hoạt hình', 'Lồng âm thanh và phụ đề', 'Xuất video hoàn chỉnh'],
+        keyFacts: `1. Quy trình tạo phim hoạt hình ngắn: xây dựng kịch bản -> chuẩn bị chuỗi ảnh/nhân vật (có thể tạo bằng GIMP) -> đưa vào phần mềm làm phim theo thứ tự trên trục thời gian -> điều chỉnh thời lượng từng khung hình, chèn hiệu ứng, lời thoại/nhạc nền -> xuất tệp video hoàn chỉnh.`,
       },
     },
   },
@@ -744,9 +802,18 @@ export const LESSON_PAGE_RANGES: Record<string, Record<string, string>> = {
     'Bài 17: Quản trị cơ sở dữ liệu trên máy tính': 'Trang 100 - 105',
     'Bài 18: Thực hành xác định cấu trúc bảng và các trường khoá': 'Trang 106 - 111',
     'Bài 19: Thực hành tạo lập cơ sở dữ liệu và các bảng': 'Trang 112 - 117',
-    'Bài 20: Thực hành tạo lập các bảng có khoá ngoài': 'Trang 118 - 123',
-    'Bài 25: Phần mềm chỉnh sửa ảnh': 'Trang 129 - 135',
-    'Bài 26: Công cụ tinh chỉnh màu sắc và công cụ chọn': 'Trang 136 - 142',
+    'Bài 20: Thực hành tạo lập các bảng có khoá ngoài': 'Trang 118 - 121',
+    'Bài 21: Thực hành cập nhật và truy xuất dữ liệu các bảng': 'Trang 122 - 125',
+    'Bài 22: Thực hành cập nhật bảng dữ liệu có tham chiếu': 'Trang 126 - 129',
+    'Bài 23: Thực hành truy xuất dữ liệu qua liên kết các bảng': 'Trang 130 - 133',
+    'Bài 24: Thực hành sao lưu dữ liệu': 'Trang 134 - 136',
+    'Bài 25: Phần mềm chỉnh sửa ảnh': 'Trang 137 - 141',
+    'Bài 26: Công cụ tinh chỉnh màu sắc và công cụ chọn': 'Trang 142 - 146',
+    'Bài 27: Công cụ vẽ và một số ứng dụng': 'Trang 147 - 151',
+    'Bài 28: Tạo ảnh động': 'Trang 152 - 155',
+    'Bài 29: Khám phá phần mềm làm phim': 'Trang 156 - 160',
+    'Bài 30: Biên tập phim': 'Trang 161 - 165',
+    'Bài 31: Thực hành tạo phim hoạt hình': 'Trang 166 - 170',
   },
   'Lớp 12': {
     'Bài 1: Làm quen với Trí tuệ nhân tạo': 'Trang 5 - 10',
@@ -815,17 +882,40 @@ export function getLessonTextbookReference(grade: string, topic: string, chapter
     : 'Sách giáo khoa Tin học 12 (Bộ Kết nối tri thức với cuộc sống - GDPT 2018)';
 
   const pageRange = LESSON_PAGE_RANGES[grade]?.[chapter] || 'Trang 5 - 25';
-  const lessonData = TEXTBOOK_LESSONS_KNOWLEDGE[grade]?.[topic]?.[chapter];
+  let lessonData = TEXTBOOK_LESSONS_KNOWLEDGE[grade]?.[topic]?.[chapter];
+  let matchedLessonName = chapter;
+
+  // Nếu tên chủ đề/bài học hơi lệch chính tả (dấu/chữ hoa), thử tìm đúng bài trong cùng khối trước khi fallback cả chủ đề
+  if (!lessonData && chapter && !/tất cả/i.test(chapter)) {
+    const gradeTopics = TEXTBOOK_LESSONS_KNOWLEDGE[grade] || {};
+    const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+    const targetNorm = norm(chapter);
+    const numMatch = chapter.match(/Bài\s+(\d+)/i);
+    const targetNum = numMatch ? Number(numMatch[1]) : -1;
+    for (const lessons of Object.values(gradeTopics)) {
+      for (const [lKey, lVal] of Object.entries(lessons)) {
+        const lNumMatch = lKey.match(/Bài\s+(\d+)/i);
+        const lNum = lNumMatch ? Number(lNumMatch[1]) : -2;
+        if (norm(lKey) === targetNorm || (targetNum > 0 && lNum === targetNum)) {
+          lessonData = lVal;
+          matchedLessonName = lKey;
+          break;
+        }
+      }
+      if (lessonData) break;
+    }
+  }
 
   if (lessonData) {
+    const resolvedPage = LESSON_PAGE_RANGES[grade]?.[matchedLessonName] || pageRange;
     return {
       textbookFile: lessonData.textbookFile,
       textbookTitle: defaultTitle,
-      lessonName: chapter,
-      pageRange,
+      lessonName: matchedLessonName,
+      pageRange: resolvedPage,
       coreConcepts: lessonData.coreConcepts,
       keyFacts: lessonData.keyFacts,
-      fullCitation: `${pageRange}, ${defaultTitle} (${chapter})`,
+      fullCitation: `${resolvedPage}, ${defaultTitle} (${matchedLessonName})`,
     };
   }
 

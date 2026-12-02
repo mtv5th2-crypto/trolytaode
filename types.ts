@@ -71,6 +71,9 @@ export interface ContentBlock {
   numMultipleChoice: QuestionDifficulty;
   numTrueFalse: number;
   numEssay: QuestionDifficulty;
+  coreConcepts?: string[];
+  coreSummary?: string;
+  requirementSummary?: string;
 }
 
 export interface TestGenerationOptions {

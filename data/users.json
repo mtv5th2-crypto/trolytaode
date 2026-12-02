@@ -2,22 +2,22 @@
   {
     "id": "USR-ADMIN-01",
     "username": "admin",
-    "password": "123",
+    "password": "scrypt$6157bec109830fbab4714d451117a9ff$ec91543d787adcfe4cb81a45314d390eccc85205d849397b8aafbad5a93f6fd31429f5c3573d92cd2689964c9900ab29116725fc0554ad3134a8f8b937e0bd1c",
     "fullName": "Thầy Mai Thanh Vũ",
     "email": "MTV5TH2@gmail.com",
     "role": "admin",
     "subject": "Tin học THPT (GDPT 2018)",
     "phone": "0912345678",
     "createdAt": "2026-09-01T08:00:00.000Z",
-    "lastLogin": "2026-11-01T07:51:14.130Z",
+    "lastLogin": "2026-12-02T04:26:20.445Z",
     "isActive": true,
     "isRoot": true,
-    "passwordLastChanged": "2026-11-01T07:51:09.008Z"
+    "passwordLastChanged": "2026-12-02T04:26:20.809Z"
   },
   {
     "id": "USR-TCH-160897",
     "username": "gv_nguyenvana",
-    "password": "123",
+    "password": "scrypt$ff9e578f539464735d3fee1ec10f3aae$ebc3f183455e2a6a1875c7c967ddece999afedc437880d05f6ae6693a52bdc11fca3ea520661c445773debeeb8c23bcd544939671af105c524d2ccb13eda7463",
     "fullName": "Thầy Nguyễn Văn A",
     "email": "nguyenvana@gmail.com",
     "role": "teacher",
@@ -30,7 +30,7 @@
   {
     "id": "USR-TCH-111757",
     "username": "gv_lethib",
-    "password": "123",
+    "password": "scrypt$05c9e2b73ef4a17f9a0ee0ced48c8432$a22fbd5103ce8103c9bf43ae55a5cb076686a6f7635df9fd57882300bb8f572c96bb95863feebf22daf312b8620db31c54e4c91ab1e3d0908383aef2f63e2f33",
     "fullName": "Cô Lê Thị B",
     "email": "lethib@thpt.edu.vn",
     "role": "teacher",
@@ -44,7 +44,7 @@
   {
     "id": "USR-TCH-427109",
     "username": "gv_lethimai",
-    "password": "gv_password_456",
+    "password": "scrypt$c7948559920fd5bd4fb185e645c13fb9$b4d4a8891d30fc38650284459ae5d488108c2fad051481e93ab51b5c31e5cc2c94c0f4a45d7a00f1f150fb3c04a37242f34dd5a1fa28b9a75f8548eeb0dae701",
     "fullName": "Cô Lê Thị Mai",
     "email": "mai.le@school.edu.vn",
     "role": "teacher",
@@ -58,7 +58,7 @@
   {
     "id": "USR-TCH-457376",
     "username": "gv_nguyenhoa",
-    "password": "password_hoa_123",
+    "password": "scrypt$137960d1d6efafe5ce69ebf4c58fa974$34e07b78c6d0b7d15741b5d4bb7abdd4740f4da21dcbf53833c6ef5830d701b6b8c415acf20f2ab4f2c4bcfdf3c5879fdc16c039068c64a65d37eaea2c268ee2",
     "fullName": "Cô Nguyễn Thị Hoa",
     "email": "hoa.nguyen@thpt.edu.vn",
     "role": "teacher",
@@ -68,5 +68,33 @@
     "isActive": true,
     "isRoot": false,
     "lastLogin": "2026-11-01T07:50:57.383Z"
+  },
+  {
+    "id": "USR-STD-01",
+    "username": "hocsinh",
+    "password": "scrypt$3c35a0580e8e60cceff2bcd0325584f3$9a0440eb15d3ad6bea730348ec76e3d0cd00f6e353e1ccc7db3b7702634bf86939318f16ed2bcc101d9498034fb64bffa0c4f23bd75209587a3935b206491572",
+    "fullName": "Học sinh Ôn luyện",
+    "email": "hocsinh@thpt.edu.vn",
+    "role": "student",
+    "subject": "Tin học THPT (GDPT 2018)",
+    "phone": "",
+    "createdAt": "2026-09-01T08:00:00.000Z",
+    "lastLogin": "2026-10-29T08:00:00.000Z",
+    "isActive": true,
+    "isRoot": false
+  },
+  {
+    "id": "USR-TCH-862303",
+    "username": "maithanhvu",
+    "password": "scrypt$b824a466248bae015c8b73ef48516cb7$46dcdd3109c0b85cb92fafaf43478856e8ff0a4ba010d03f47a375acf9a23311e1b56199d12342a02496668313df536cb059388ede264d8490f86b7d78f2e2d8",
+    "fullName": "Mai Thanh Vũ",
+    "email": "",
+    "role": "teacher",
+    "subject": "Tin học THPT (GDPT 2018)",
+    "phone": "",
+    "createdAt": "2026-11-28T01:37:42.303Z",
+    "isActive": true,
+    "isRoot": false,
+    "passwordLastChanged": "2026-11-28T01:37:42.764Z"
   }
 ]

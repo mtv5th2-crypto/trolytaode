@@ -30,6 +30,8 @@ export const ChangePasswordModal: React.FC<Props> = ({
 }) => {
   const activeUser = targetUser || currentUser || ROOT_ADMIN_USER;
   const isAdmin = activeUser.role === 'admin';
+  const isAdminResettingOther =
+    Boolean(currentUser && currentUser.role === 'admin' && targetUser && targetUser.id !== currentUser.id);
 
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -67,7 +69,7 @@ export const ChangePasswordModal: React.FC<Props> = ({
     const cleanNew = newPassword.trim();
     const cleanConfirm = confirmPassword.trim();
 
-    if (!cleanOld) {
+    if (!isAdminResettingOther && !cleanOld) {
       setErrorMessage('Vui lòng nhập mật khẩu hiện tại.');
       return;
     }
@@ -82,7 +84,7 @@ export const ChangePasswordModal: React.FC<Props> = ({
       return;
     }
 
-    if (cleanNew === cleanOld) {
+    if (!isAdminResettingOther && cleanNew === cleanOld) {
       setErrorMessage('Mật khẩu mới không được trùng với mật khẩu hiện tại.');
       return;
     }
@@ -96,7 +98,7 @@ export const ChangePasswordModal: React.FC<Props> = ({
       setIsLoading(true);
       const res = await authService.changePassword({
         userId: activeUser.id,
-        oldPassword: cleanOld,
+        oldPassword: isAdminResettingOther ? undefined : cleanOld,
         newPassword: cleanNew,
         confirmPassword: cleanConfirm,
       });
@@ -183,39 +185,41 @@ export const ChangePasswordModal: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Current Password Field */}
-          <div>
-            <label className="block font-bold text-slate-700 mb-1 flex items-center justify-between">
-              <span>Mật khẩu hiện tại: <span className="text-red-500">*</span></span>
-              {!activeUser.passwordLastChanged && !oldPassword && (
+          {/* Current Password Field (hidden when Admin is resetting another user's password) */}
+          {!isAdminResettingOther && (
+            <div>
+              <label className="block font-bold text-slate-700 mb-1 flex items-center justify-between">
+                <span>Mật khẩu hiện tại: <span className="text-red-500">*</span></span>
+                {!activeUser.passwordLastChanged && !oldPassword && (
+                  <button
+                    type="button"
+                    onClick={() => setOldPassword('123')}
+                    className="text-[10px] text-amber-700 hover:text-amber-900 font-semibold underline"
+                  >
+                    Điền mật khẩu mặc định (123)
+                  </button>
+                )}
+              </label>
+              <div className="relative">
+                <input
+                  type={showOldPass ? 'text' : 'password'}
+                  value={oldPassword}
+                  onChange={(e) => setOldPassword(e.target.value)}
+                  placeholder={activeUser.passwordLastChanged ? "Nhập mật khẩu hiện tại của bạn..." : "Nhập mật khẩu đang dùng (mặc định: 123)..."}
+                  className="w-full pl-3.5 pr-10 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 focus:outline-hidden font-mono text-xs"
+                  required
+                  autoFocus
+                />
                 <button
                   type="button"
-                  onClick={() => setOldPassword('123')}
-                  className="text-[10px] text-amber-700 hover:text-amber-900 font-semibold underline"
+                  onClick={() => setShowOldPass(!showOldPass)}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
                 >
-                  Điền mật khẩu mặc định (123)
+                  {showOldPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
-              )}
-            </label>
-            <div className="relative">
-              <input
-                type={showOldPass ? 'text' : 'password'}
-                value={oldPassword}
-                onChange={(e) => setOldPassword(e.target.value)}
-                placeholder={activeUser.passwordLastChanged ? "Nhập mật khẩu hiện tại của bạn..." : "Nhập mật khẩu đang dùng (mặc định: 123)..."}
-                className="w-full pl-3.5 pr-10 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 focus:outline-hidden font-mono text-xs"
-                required
-                autoFocus
-              />
-              <button
-                type="button"
-                onClick={() => setShowOldPass(!showOldPass)}
-                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
-              >
-                {showOldPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* New Password Field */}
           <div>
