@@ -1258,6 +1258,9 @@ export const UserManagementModal: React.FC<Props> = ({
         currentUser={currentUser}
         targetUser={targetUserForPass}
         onPasswordChanged={(u) => {
+          if (currentUser && u.id === currentUser.id) {
+            onUserChanged(u);
+          }
           showNotification(`Đổi mật khẩu cho "${u.fullName}" thành công!`);
           loadUsersList();
         }}

@@ -2,17 +2,17 @@
   {
     "id": "USR-ADMIN-01",
     "username": "admin",
-    "password": "scrypt$6157bec109830fbab4714d451117a9ff$ec91543d787adcfe4cb81a45314d390eccc85205d849397b8aafbad5a93f6fd31429f5c3573d92cd2689964c9900ab29116725fc0554ad3134a8f8b937e0bd1c",
+    "password": "scrypt$3f899e39cc6a1a221210e3d65b52621a$f5d55e13d120be9bd88feab646fec4139a63aaa31f6ef62767daa7eb7cb58a0115b068711fecc95daf2620bc96678508a43543dd21a5889b258459cdc83c135a",
     "fullName": "Thầy Mai Thanh Vũ",
     "email": "MTV5TH2@gmail.com",
     "role": "admin",
     "subject": "Tin học THPT (GDPT 2018)",
     "phone": "0912345678",
     "createdAt": "2026-09-01T08:00:00.000Z",
-    "lastLogin": "2026-12-02T04:26:20.445Z",
+    "lastLogin": "2026-12-02T09:47:11.128Z",
     "isActive": true,
     "isRoot": true,
-    "passwordLastChanged": "2026-12-02T04:26:20.809Z"
+    "passwordLastChanged": "2026-12-02T09:47:11.034Z"
   },
   {
     "id": "USR-TCH-160897",

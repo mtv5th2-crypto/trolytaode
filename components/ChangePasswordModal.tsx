@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   KeyRound, 
   Lock, 
@@ -44,6 +44,16 @@ export const ChangePasswordModal: React.FC<Props> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setErrorMessage(null);
+      setSuccessMessage(null);
+    }
+  }, [isOpen, activeUser.id]);
 
   if (!isOpen || authService.isStudent(activeUser)) return null;
 
@@ -103,6 +113,9 @@ export const ChangePasswordModal: React.FC<Props> = ({
         confirmPassword: cleanConfirm,
       });
 
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
       setSuccessMessage(res.message || 'Đổi mật khẩu thành công!');
       if (res.user && onPasswordChanged) {
         onPasswordChanged(res.user);
@@ -203,6 +216,8 @@ export const ChangePasswordModal: React.FC<Props> = ({
               <div className="relative">
                 <input
                   type={showOldPass ? 'text' : 'password'}
+                  name="old-password"
+                  autoComplete="current-password"
                   value={oldPassword}
                   onChange={(e) => setOldPassword(e.target.value)}
                   placeholder={activeUser.passwordLastChanged ? "Nhập mật khẩu hiện tại của bạn..." : "Nhập mật khẩu đang dùng (mặc định: 123)..."}
@@ -229,6 +244,8 @@ export const ChangePasswordModal: React.FC<Props> = ({
             <div className="relative">
               <input
                 type={showNewPass ? 'text' : 'password'}
+                name="new-password"
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Nhập mật khẩu mới (tối thiểu 3 ký tự)..."
@@ -267,6 +284,8 @@ export const ChangePasswordModal: React.FC<Props> = ({
             <div className="relative">
               <input
                 type={showConfirmPass ? 'text' : 'password'}
+                name="confirm-password"
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Nhập lại mật khẩu mới..."
@@ -299,7 +318,7 @@ export const ChangePasswordModal: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              disabled={isLoading || !oldPassword || !newPassword || !confirmPassword || newPassword !== confirmPassword}
+              disabled={isLoading || (!isAdminResettingOther && !oldPassword) || !newPassword || !confirmPassword || newPassword !== confirmPassword}
               className="px-5 py-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-bold rounded-xl transition flex items-center gap-2 shadow-sm disabled:opacity-50"
             >
               {isLoading ? (

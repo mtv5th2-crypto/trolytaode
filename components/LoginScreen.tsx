@@ -55,6 +55,7 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
     try {
       setIsLoading(true);
       const user = await authService.login(cleanUsername, cleanPassword);
+      setPassword('');
       onLoginSuccess(user);
     } catch (err: any) {
       setErrorMessage(err.message || 'Tên đăng nhập hoặc mật khẩu không chính xác.');
@@ -273,6 +274,8 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
                     <div className="relative">
                       <input
                         type="text"
+                        name="username"
+                        autoComplete="username"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         placeholder="Nhập tên đăng nhập (admin hoặc tên giáo viên)..."
@@ -291,6 +294,8 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
                     <div className="relative">
                       <input
                         type={showPassword ? 'text' : 'password'}
+                        name="password"
+                        autoComplete="current-password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Nhập mật khẩu..."

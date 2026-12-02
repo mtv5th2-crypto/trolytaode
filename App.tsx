@@ -167,15 +167,10 @@ const App: React.FC = () => {
         try {
           const parsed = JSON.parse(event.data);
           if (parsed.type === 'user:password_changed') {
-            const active = authService.getCurrentUser();
-            if (
-              active &&
-              parsed.data?.userId === active.id &&
-              parsed.data?.passwordLastChanged &&
-              parsed.data.passwordLastChanged !== active.passwordLastChanged
-            ) {
-              authService.verifySession().catch(() => {});
-            }
+            authService.handleRemotePasswordChanged(
+              parsed.data?.userId,
+              parsed.data?.passwordLastChanged
+            );
           } else if (parsed.type === 'submission:created' || parsed.type === 'submission_created') {
             setTotalSubmissionsCount(prev => prev + 1);
           } else if (

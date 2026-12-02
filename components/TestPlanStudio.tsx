@@ -1989,146 +1989,35 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
               </div>
             )}
 
-            {/* 1. Bảng phân bổ số câu hỏi của từng bài học */}
-            {plannedQuestionTotals.total > 0 && (
-              <div className="space-y-2.5">
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900">
-                  1. Phân bổ số lượng và dạng câu hỏi theo từng bài học:
-                </h3>
-                <div className="overflow-x-auto border border-slate-400 rounded-xl print:overflow-visible print:rounded-none">
-                  <table className="w-full border-collapse text-xs sm:text-[13px]">
-                    <thead>
-                      <tr className="bg-slate-100 text-slate-900 border-b border-slate-400">
-                        <th className="border-r border-slate-400 px-2.5 py-2 text-center font-bold w-12">
-                          STT
-                        </th>
-                        <th className="border-r border-slate-400 px-3 py-2 text-left font-bold">
-                          Bài học
-                        </th>
-                        <th className="border-r border-slate-400 px-2.5 py-2 text-center font-bold w-28">
-                          TN 4 lựa chọn
-                        </th>
-                        <th className="border-r border-slate-400 px-2.5 py-2 text-center font-bold w-24">
-                          Đúng / Sai
-                        </th>
-                        <th className="border-r border-slate-400 px-2.5 py-2 text-center font-bold w-24">
-                          Tự luận
-                        </th>
-                        <th className="border-r border-slate-400 print:border-r-0 px-2.5 py-2 text-center font-bold w-28">
-                          Tổng số câu
-                        </th>
-                        <th className="px-2 py-2 text-center font-bold w-28 print:hidden">
-                          Tạo câu hỏi
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-300">
-                      {lessonQuestionBreakdown
-                        .filter((r) => r.totalCount > 0)
-                        .map((row, idx) => (
-                          <tr key={row.lessonTitle} className="hover:bg-slate-50/70">
-                            <td className="border-r border-slate-300 px-2.5 py-2 text-center font-bold">
-                              {idx + 1}
-                            </td>
-                            <td className="border-r border-slate-300 px-3 py-2 font-semibold text-slate-900">
-                              {row.lessonTitle}
-                            </td>
-                            <td className="border-r border-slate-300 px-2.5 py-2 text-center font-bold text-blue-900">
-                              {row.mcCount > 0 ? row.mcCount : '-'}
-                            </td>
-                            <td className="border-r border-slate-300 px-2.5 py-2 text-center font-bold text-indigo-900">
-                              {row.tfCount > 0 ? row.tfCount : '-'}
-                            </td>
-                            <td className="border-r border-slate-300 px-2.5 py-2 text-center font-bold text-teal-900">
-                              {row.essayCount > 0 ? row.essayCount : '-'}
-                            </td>
-                            <td className="border-r border-slate-300 print:border-r-0 px-2.5 py-2 text-center font-extrabold text-slate-900">
-                              {row.totalCount}
-                            </td>
-                            <td className="px-2 py-2 text-center print:hidden">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleGenerateOptionalQuestions(true, row.lessonTitle)
-                                }
-                                disabled={isGeneratingQuestions}
-                                className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[11px] transition disabled:opacity-50"
-                                title={`Tạo ${row.totalCount} câu hỏi của bài này và thêm ngay vào Phần III`}
-                              >
-                                + Thêm câu
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-slate-100 border-t-2 border-slate-400 font-extrabold text-slate-900">
-                        <td className="border-r border-slate-300 px-2.5 py-2 text-center" />
-                        <td className="border-r border-slate-300 px-3 py-2 text-right uppercase">
-                          Tổng cộng
-                        </td>
-                        <td className="border-r border-slate-300 px-2.5 py-2 text-center text-blue-900">
-                          {plannedQuestionTotals.mc}
-                        </td>
-                        <td className="border-r border-slate-300 px-2.5 py-2 text-center text-indigo-900">
-                          {plannedQuestionTotals.tf}
-                        </td>
-                        <td className="border-r border-slate-300 px-2.5 py-2 text-center text-teal-900">
-                          {plannedQuestionTotals.essay}
-                        </td>
-                        <td className="border-r border-slate-300 print:border-r-0 px-2.5 py-2 text-center text-slate-950">
-                          {plannedQuestionTotals.total}
-                        </td>
-                        <td className="px-2 py-2 text-center print:hidden">
-                          <button
-                            type="button"
-                            onClick={() => handleGenerateOptionalQuestions(false)}
-                            disabled={isGeneratingQuestions}
-                            className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] transition disabled:opacity-50"
-                          >
-                            Tạo tất cả
-                          </button>
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-
-                {(!optionalTest || totalGeneratedQuestions === 0) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 print:hidden">
-                    <span className="text-xs text-indigo-950 font-medium">
-                      Chưa có câu hỏi chi tiết trong Phần III. Bấm để tạo toàn bộ{' '}
-                      <strong>{plannedQuestionTotals.total} câu hỏi</strong> của các bài đã chọn
-                      hoặc lấy từ Kho đề đưa thẳng vào Phần III:
+            {/* Nút nhắc tạo câu hỏi nhanh khi Phần III chưa có câu hỏi nào (chỉ hiển thị trên màn hình, không in) */}
+            {plannedQuestionTotals.total > 0 && (!optionalTest || totalGeneratedQuestions === 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 print:hidden">
+                <span className="text-xs text-indigo-950 font-medium">
+                  Chưa có câu hỏi chi tiết trong Phần III. Bấm để tạo toàn bộ{' '}
+                  <strong>{plannedQuestionTotals.total} câu hỏi</strong> của các bài đã chọn
+                  hoặc lấy từ Kho đề đưa thẳng vào Phần III:
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateOptionalQuestions(false)}
+                    disabled={isGeneratingQuestions}
+                    className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>
+                      {isGeneratingQuestions
+                        ? 'Đang tạo và thêm vào Phần III...'
+                        : `Tạo & đưa tất cả ${plannedQuestionTotals.total} câu vào Phần III`}
                     </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleGenerateOptionalQuestions(false)}
-                        disabled={isGeneratingQuestions}
-                        className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>
-                          {isGeneratingQuestions
-                            ? 'Đang tạo và thêm vào Phần III...'
-                            : `Tạo & đưa tất cả ${plannedQuestionTotals.total} câu vào Phần III`}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                )}
+                  </button>
+                </div>
               </div>
             )}
 
-            {/* 2. Toàn bộ bộ câu hỏi ôn tập (tất cả câu hỏi đã tạo & thêm vào Phần III) */}
+            {/* Toàn bộ bộ câu hỏi ôn tập (tất cả câu hỏi đã tạo & thêm vào Phần III) */}
             {optionalTest && totalGeneratedQuestions > 0 && (
               <>
-                {plannedQuestionTotals.total > 0 && (
-                  <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 pt-1">
-                    2. Toàn bộ bộ câu hỏi ôn tập ({totalGeneratedQuestions} câu):
-                  </h3>
-                )}
 
                 {/* PHẦN 1: Trắc nghiệm nhiều lựa chọn */}
                 {(optionalTest.multipleChoiceQuestions || []).length > 0 && (

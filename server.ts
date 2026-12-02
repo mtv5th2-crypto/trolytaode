@@ -149,8 +149,19 @@ function sanitizeUser(u: User): User {
   return copy;
 }
 
+let usersMemoryCache: User[] | null = null;
+let adminRuntimePasswordOverride = false;
+
+function getConfiguredAdminEnvPassword(): string {
+  return (process.env.ADMIN_PASSWORD || process.env.ADMIN_INITIAL_PASSWORD || '').trim();
+}
+
+function cloneUsers(list: User[]): User[] {
+  return list.map(u => ({ ...u }));
+}
+
 function buildInitialDefaultUsers(): User[] {
-  const initialAdminPass = (process.env.ADMIN_INITIAL_PASSWORD || '').trim() || '123';
+  const initialAdminPass = getConfiguredAdminEnvPassword() || '123';
   const initialStudentPass = (process.env.STUDENT_INITIAL_PASSWORD || '').trim() || '123';
   return [
     {
@@ -185,11 +196,15 @@ function buildInitialDefaultUsers(): User[] {
 }
 
 function persistUsersToDisk(list: User[]): void {
-  saveJsonFile(USERS_FILE, list);
-  saveJsonFile(USERS_BACKUP_FILE, list);
+  usersMemoryCache = cloneUsers(list);
+  saveJsonFile(USERS_FILE, usersMemoryCache);
+  saveJsonFile(USERS_BACKUP_FILE, usersMemoryCache);
 }
 
 function getSyncedUsers(): User[] {
+  if (usersMemoryCache && usersMemoryCache.length > 0) {
+    return cloneUsers(usersMemoryCache);
+  }
   let list = loadJsonFile<User[]>(USERS_FILE, []);
   if (!Array.isArray(list) || list.length === 0) {
     // Check backup file first before falling back to default
@@ -200,7 +215,7 @@ function getSyncedUsers(): User[] {
     } else {
       list = buildInitialDefaultUsers();
       persistUsersToDisk(list);
-      return list;
+      return cloneUsers(list);
     }
   }
   let modified = false;
@@ -222,10 +237,22 @@ function getSyncedUsers(): User[] {
       modified = true;
     }
   }
+  // If ADMIN_PASSWORD or ADMIN_INITIAL_PASSWORD is configured in environment secrets,
+  // apply it on startup unless admin has explicitly changed password during this runtime.
+  const envAdminPass = getConfiguredAdminEnvPassword();
+  if (envAdminPass && !adminRuntimePasswordOverride) {
+    const adminUser = list.find(u => u && (u.id === 'USR-ADMIN-01' || u.username?.toLowerCase() === 'admin'));
+    if (adminUser && !verifyPassword(envAdminPass, adminUser.password)) {
+      adminUser.password = hashPassword(envAdminPass);
+      adminUser.passwordLastChanged = new Date().toISOString();
+      modified = true;
+    }
+  }
+  usersMemoryCache = cloneUsers(list);
   if (modified) {
     persistUsersToDisk(list);
   }
-  return list;
+  return cloneUsers(usersMemoryCache);
 }
 
 function resolveAuthenticatedUser(req: express.Request): {
@@ -3358,6 +3385,10 @@ YÊU CẦU BẮT BUỘC:
 
   // 12. User Login (strictly verified against server password hashes)
   app.post('/api/auth/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
     const { username, password } = req.body || {};
     if (!username || !password) {
       return res.status(400).json({ error: 'Vui lòng nhập tên đăng nhập và mật khẩu.' });
@@ -3395,6 +3426,10 @@ YÊU CẦU BẮT BUỘC:
 
   // 12b. Verify active session & detect cross-device password changes
   app.get('/api/auth/me', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
     const auth = resolveAuthenticatedUser(req);
     if (!auth.user) {
       if (auth.errorCode === 'PASSWORD_CHANGED') {
@@ -3503,6 +3538,10 @@ YÊU CẦU BẮT BUỘC:
 
   // 14b. Change Password for Admin or Teacher (server-authoritative + cross-device SSE sync)
   app.post('/api/auth/change-password', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
     try {
       const auth = resolveAuthenticatedUser(req);
       if (!auth.user) {
@@ -3575,26 +3614,35 @@ YÊU CẦU BẮT BUỘC:
       const changedAt = new Date().toISOString();
       targetUser.password = hashPassword(cleanNewPass);
       targetUser.passwordLastChanged = changedAt;
+      if (targetUser.id === 'USR-ADMIN-01' || targetUser.role === 'admin') {
+        adminRuntimePasswordOverride = true;
+      }
       allUsers[userIndex] = targetUser;
       persistUsersToDisk(allUsers);
 
-      // Broadcast cross-device event so all other devices immediately sync / invalidate stale sessions
-      try {
-        broadcastEvent('user:password_changed', {
-          userId: targetUser.id,
-          username: targetUser.username,
-          passwordLastChanged: changedAt,
-        });
-        broadcastEvent('users:updated', { action: 'password_changed', userId: targetUser.id });
-      } catch (_) {}
-
       const freshToken = isSelfChange ? createSessionToken(targetUser) : undefined;
-      return res.json({
+      const responsePayload = {
         success: true,
         message: `Đổi mật khẩu cho tài khoản "${targetUser.fullName}" thành công và đã đồng bộ trên toàn hệ thống!`,
         user: sanitizeUser(targetUser),
         token: freshToken,
-      });
+      };
+
+      // Broadcast AFTER HTTP response finishes so the originating browser adopts freshToken first
+      const targetUserId = targetUser.id;
+      const targetUsername = targetUser.username;
+      setTimeout(() => {
+        try {
+          broadcastEvent('user:password_changed', {
+            userId: targetUserId,
+            username: targetUsername,
+            passwordLastChanged: changedAt,
+          });
+          broadcastEvent('users:updated', { action: 'password_changed', userId: targetUserId });
+        } catch (_) {}
+      }, 250);
+
+      return res.json(responsePayload);
     } catch (err: any) {
       console.error('Change password error:', err);
       return res.status(500).json({ error: 'Lỗi máy chủ khi đổi mật khẩu: ' + err.message });
@@ -3633,6 +3681,9 @@ YÊU CẦU BẮT BUỘC:
     if (isCallerAdmin && password && String(password).trim().length >= 3) {
       user.password = hashPassword(String(password).trim());
       user.passwordLastChanged = new Date().toISOString();
+      if (user.id === 'USR-ADMIN-01' || user.role === 'admin') {
+        adminRuntimePasswordOverride = true;
+      }
       passwordChanged = true;
     }
     if (isCallerAdmin && role && !user.isRoot && (role === 'teacher' || role === 'student')) {
@@ -3650,19 +3701,26 @@ YÊU CẦU BẮT BUỘC:
     allUsers[userIndex] = user;
     persistUsersToDisk(allUsers);
 
-    try {
-      if (passwordChanged) {
-        broadcastEvent('user:password_changed', {
-          userId: user.id,
-          username: user.username,
-          passwordLastChanged: user.passwordLastChanged,
-        });
-      }
-      broadcastEvent('users:updated', { action: 'updated', userId: user.id });
-    } catch (_) {}
-
     const freshToken = passwordChanged && auth.user.id === user.id ? createSessionToken(user) : undefined;
-    return res.json(freshToken ? { ...sanitizeUser(user), token: freshToken } : sanitizeUser(user));
+    const responseBody = freshToken ? { ...sanitizeUser(user), token: freshToken } : sanitizeUser(user);
+
+    const changedUserId = user.id;
+    const changedUsername = user.username;
+    const changedAt = user.passwordLastChanged;
+    setTimeout(() => {
+      try {
+        if (passwordChanged) {
+          broadcastEvent('user:password_changed', {
+            userId: changedUserId,
+            username: changedUsername,
+            passwordLastChanged: changedAt,
+          });
+        }
+        broadcastEvent('users:updated', { action: 'updated', userId: changedUserId });
+      } catch (_) {}
+    }, 250);
+
+    return res.json(responseBody);
   });
 
   // 16. Delete teacher/student account (ADMIN ONLY)
@@ -3699,11 +3757,14 @@ YÊU CẦU BẮT BUỘC:
     if (!auth.user || auth.user.role !== 'admin') {
       return res.status(403).json({ error: 'Chỉ Quản trị viên mới có quyền thiết lập lại tài khoản mẫu.' });
     }
+    adminRuntimePasswordOverride = false;
     const defaults = buildInitialDefaultUsers();
     persistUsersToDisk(defaults);
-    try {
-      broadcastEvent('users:updated', { action: 'reset' });
-    } catch (_) {}
+    setTimeout(() => {
+      try {
+        broadcastEvent('users:updated', { action: 'reset' });
+      } catch (_) {}
+    }, 250);
     return res.json({
       success: true,
       users: defaults.map(sanitizeUser),

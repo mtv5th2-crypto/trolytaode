@@ -44,6 +44,8 @@ class AuthService {
   private sessionNotice: string | null = null;
   private listeners: ((user: User | null) => void)[] = [];
   private verifyingSession = false;
+  private passwordChangeInProgress = false;
+  private lastSelfPasswordChangedAt: string | null = null;
 
   constructor() {
     this.clearLegacyBrowserCaches();
@@ -191,7 +193,7 @@ class AuthService {
    * was changed on another device, immediately logs out this device with a clear notice.
    */
   public async verifySession(): Promise<User | null> {
-    if (!this.authToken || !this.currentUser || this.verifyingSession) {
+    if (!this.authToken || !this.currentUser || this.verifyingSession || this.passwordChangeInProgress) {
       return this.currentUser;
     }
     this.verifyingSession = true;
@@ -228,10 +230,32 @@ class AuthService {
     }
   }
 
+  /**
+   * Handles SSE `user:password_changed` broadcasts without logging out the device
+   * that initiated the change.
+   */
+  public handleRemotePasswordChanged(userId?: string, passwordLastChanged?: string): void {
+    if (!userId || !this.currentUser || this.currentUser.id !== userId) {
+      return;
+    }
+    if (this.passwordChangeInProgress) {
+      return;
+    }
+    if (
+      passwordLastChanged &&
+      (passwordLastChanged === this.lastSelfPasswordChangedAt ||
+        passwordLastChanged === this.currentUser.passwordLastChanged)
+    ) {
+      return;
+    }
+    this.verifySession().catch(() => {});
+  }
+
   public forceLogoutWithNotice(notice: string): void {
     this.sessionNotice = notice;
     this.currentUser = null;
     this.authToken = null;
+    this.lastSelfPasswordChangedAt = null;
     this.notify();
   }
 
@@ -239,6 +263,7 @@ class AuthService {
     this.sessionNotice = null;
     this.currentUser = null;
     this.authToken = null;
+    this.lastSelfPasswordChangedAt = null;
     this.clearLegacyBrowserCaches();
     this.notify();
   }
@@ -353,6 +378,9 @@ class AuthService {
     if (this.currentUser && this.currentUser.id === id) {
       const cleaned = { ...data };
       delete cleaned.token;
+      if (cleaned.passwordLastChanged) {
+        this.lastSelfPasswordChangedAt = cleaned.passwordLastChanged;
+      }
       this.currentUser = { ...this.currentUser, ...cleaned };
       this.notify();
     }
@@ -395,42 +423,61 @@ class AuthService {
     }
 
     const targetUserId = params.userId || current.id;
-
-    const res = await fetch('/api/auth/change-password', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...this.getAuthHeaders(),
-      },
-      body: JSON.stringify({
-        userId: targetUserId,
-        oldPassword: params.oldPassword,
-        newPassword: params.newPassword,
-        confirmPassword: params.confirmPassword,
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      if (res.status === 401 && data?.code === 'PASSWORD_CHANGED') {
-        this.forceLogoutWithNotice(data.error);
-      }
-      throw new Error(data.error || 'Đổi mật khẩu thất bại.');
+    const isSelf = targetUserId === current.id || (targetUserId.toLowerCase() === 'admin' && current.role === 'admin');
+    if (isSelf) {
+      this.passwordChangeInProgress = true;
     }
 
-    // If current user changed their own password, immediately adopt the fresh signed token
-    if (data.user && current.id === data.user.id) {
-      if (data.token) {
-        this.authToken = data.token;
-      }
-      this.currentUser = {
-        ...this.currentUser,
-        ...data.user,
-      };
-      this.notify();
-    }
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          ...this.getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          userId: targetUserId,
+          oldPassword: params.oldPassword,
+          newPassword: params.newPassword,
+          confirmPassword: params.confirmPassword,
+        }),
+      });
 
-    return data;
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status === 401 && data?.code === 'PASSWORD_CHANGED') {
+          this.forceLogoutWithNotice(data.error);
+        }
+        throw new Error(data.error || 'Đổi mật khẩu thất bại.');
+      }
+
+      // If current user changed their own password, immediately adopt the fresh signed token & version
+      if (data.user && current.id === data.user.id) {
+        if (data.token) {
+          this.authToken = data.token;
+        }
+        if (data.user.passwordLastChanged) {
+          this.lastSelfPasswordChangedAt = data.user.passwordLastChanged;
+        }
+        this.currentUser = {
+          ...this.currentUser,
+          ...data.user,
+        };
+        if (this.cachedUsers.length > 0) {
+          this.cachedUsers = this.cachedUsers.map(u => (u.id === data.user.id ? { ...u, ...data.user } : u));
+        }
+        this.notify();
+      } else if (data.user && this.cachedUsers.length > 0) {
+        this.cachedUsers = this.cachedUsers.map(u => (u.id === data.user.id ? { ...u, ...data.user } : u));
+      }
+
+      return data;
+    } finally {
+      if (isSelf) {
+        this.passwordChangeInProgress = false;
+      }
+    }
   }
 
   public async resetDefaultUsers(): Promise<User[]> {
