@@ -1,0 +1,173 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL HELPER PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'mtv5th2@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isAccountOwner(data) {
+      return isVerifiedUser() && (
+        data.ownerUid == request.auth.uid ||
+        (request.auth.token.email is string && data.emailLower == request.auth.token.email.lower())
+      );
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidAdminRole(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string && data.uid == uid && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeacherAccount(data, accountId) {
+      return data.keys().hasAll([
+          'id', 'username', 'usernameLower', 'passwordHash', 'fullName',
+          'email', 'emailLower', 'role', 'subject', 'phone',
+          'isActive', 'isRoot', 'ownerUid', 'createdByUid',
+          'passwordLastChanged', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'username', 'usernameLower', 'passwordHash', 'fullName',
+          'email', 'emailLower', 'role', 'subject', 'phone',
+          'isActive', 'isRoot', 'ownerUid', 'createdByUid',
+          'passwordLastChanged', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == accountId && data.id.size() >= 1 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.usernameLower is string && data.usernameLower.size() >= 2 && data.usernameLower.size() <= 64
+        && data.passwordHash is string && data.passwordHash.size() <= 256
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() <= 120
+        && data.emailLower is string && data.emailLower.size() <= 120
+        && data.role in ['admin', 'teacher', 'student']
+        && data.subject is string && data.subject.size() <= 120
+        && data.phone is string && data.phone.size() <= 30
+        && data.isActive is bool
+        && data.isRoot is bool
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.passwordLastChanged is string && data.passwordLastChanged.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION 1: /admins/{uid}
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isVerifiedUser()
+        && isValidId(uid)
+        && (request.auth.uid == uid || isAdmin());
+
+      allow list: if isVerifiedUser()
+        && (existing().uid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidAdminRole(incoming(), uid)
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(uid)
+        && uid != request.auth.uid
+        && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 2: /teacherAccounts/{accountId}
+    // =========================================================================
+    match /teacherAccounts/{accountId} {
+      allow get: if isVerifiedUser()
+        && isValidId(accountId)
+        && (isAccountOwner(existing()) || isAdmin());
+
+      allow list: if isVerifiedUser()
+        && (isAccountOwner(existing()) || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(accountId)
+        && isValidTeacherAccount(incoming(), accountId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(accountId)
+        && isValidTeacherAccount(incoming(), accountId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1 (Admin): Manage any non-immutable account fields
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'username', 'usernameLower', 'passwordHash', 'fullName',
+            'email', 'emailLower', 'role', 'subject', 'phone',
+            'isActive', 'isRoot', 'ownerUid', 'passwordLastChanged', 'updatedAt'
+          ])) ||
+          // Action 2 (Owner Link): Verified active teacher links their Firebase Auth UID once on first Google Sign-In
+          (isAccountOwner(existing())
+            && existing().isActive == true
+            && existing().ownerUid == ''
+            && incoming().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])) ||
+          // Action 3 (Owner Self-Update): Verified active teacher updates own password or non-privileged profile fields
+          (isAccountOwner(existing())
+            && existing().isActive == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'subject', 'phone', 'passwordHash', 'passwordLastChanged', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(accountId)
+        && existing().isRoot == false
+        && isAdmin();
+    }
+  }
+}

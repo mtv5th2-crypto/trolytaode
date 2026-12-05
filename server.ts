@@ -56,18 +56,130 @@ const SUBMISSIONS_FILE = path.join(DATA_DIR, 'submissions.json');
 const SUBMISSIONS_BACKUP_FILE = path.join(DATA_DIR, 'submissions.backup.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const USERS_BACKUP_FILE = path.join(DATA_DIR, 'users.backup.json');
+const SEED_USERS_FILE = path.join(DATA_DIR, 'seedUsers.json');
 const LESSON_PLANS_FILE = path.join(DATA_DIR, 'lesson_plans.json');
 const LESSON_PLANS_BACKUP_FILE = path.join(DATA_DIR, 'lesson_plans.backup.json');
 const DEFAULT_SHARED_APP_URL = 'https://ais-pre-xa4x2tyqdc6gyzgrlf5yht-632314829270.asia-southeast1.run.app';
 
 // ==========================================
-// PASSWORD HASHING (SCRYPT) & SIGNED SESSION TOKENS
+// FIREBASE CONFIG & CRYPTOGRAPHIC ID TOKEN VERIFICATION (NO IAM REQUIRED)
 // ==========================================
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+interface FirebaseAppletConfig {
+  projectId: string;
+  appId?: string;
+  apiKey?: string;
+}
+
+const FIREBASE_APPLET_CONFIG: FirebaseAppletConfig | null = (() => {
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      if (parsed && typeof parsed.projectId === 'string' && parsed.projectId !== 'remixed-project-id') {
+        return parsed as FirebaseAppletConfig;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not read firebase-applet-config.json:', err);
+  }
+  return null;
+})();
+
+const BOOTSTRAP_ADMIN_EMAIL = 'mtv5th2@gmail.com';
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+let cachedFirebaseCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  if (cachedFirebaseCerts && cachedFirebaseCerts.expiresAt > Date.now()) {
+    return cachedFirebaseCerts.certs;
+  }
+  const resp = await fetch(FIREBASE_CERTS_URL);
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch Google public certificates (${resp.status})`);
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Math.min(Math.max(Number(maxAgeMatch[1]), 300), 21600) : 3600;
+  cachedFirebaseCerts = { certs, expiresAt: Date.now() + maxAgeSec * 1000 };
+  return certs;
+}
+
+interface VerifiedFirebaseIdentity {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  name?: string;
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseIdentity | null> {
+  if (!FIREBASE_APPLET_CONFIG?.projectId || !idToken || typeof idToken !== 'string') return null;
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  try {
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    if (header?.alg !== 'RS256' || !header?.kid) return null;
+
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    const nowSec = Math.floor(Date.now() / 1000);
+    const projectId = FIREBASE_APPLET_CONFIG.projectId;
+    if (
+      payload?.aud !== projectId ||
+      payload?.iss !== `https://securetoken.google.com/${projectId}` ||
+      typeof payload?.sub !== 'string' ||
+      !payload.sub ||
+      typeof payload?.exp !== 'number' ||
+      payload.exp <= nowSec
+    ) {
+      return null;
+    }
+
+    const certs = await getFirebasePublicCerts();
+    const certPem = certs[header.kid];
+    if (!certPem) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const isValid = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+    if (!isValid) return null;
+
+    return {
+      uid: String(payload.sub),
+      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+      emailVerified: Boolean(payload.email_verified),
+      name: typeof payload.name === 'string' ? payload.name.trim() : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ==========================================
+// PASSWORD HASHING (SCRYPT + PBKDF2) & SIGNED SESSION TOKENS
+// ==========================================
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  (FIREBASE_APPLET_CONFIG?.appId
+    ? crypto
+        .createHash('sha256')
+        .update(`session:${FIREBASE_APPLET_CONFIG.projectId}:${FIREBASE_APPLET_CONFIG.appId}`)
+        .digest('hex')
+    : crypto.randomBytes(32).toString('hex'));
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 function isScryptHash(value?: string): boolean {
   return typeof value === 'string' && value.startsWith('scrypt$') && value.split('$').length === 3;
+}
+
+function isPbkdf2Hash(value?: string): boolean {
+  return typeof value === 'string' && value.startsWith('pbkdf2$') && value.split('$').length === 3;
+}
+
+function isSupportedPasswordHash(value?: string): boolean {
+  return isScryptHash(value) || isPbkdf2Hash(value);
 }
 
 function hashPassword(plain: string): string {
@@ -85,6 +197,16 @@ function verifyPassword(plain: string, stored?: string): boolean {
     if (!salt || !expectedHex) return false;
     const expectedBuf = Buffer.from(expectedHex, 'hex');
     const derivedBuf = crypto.scryptSync(plain, salt, expectedBuf.length);
+    if (derivedBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(derivedBuf, expectedBuf);
+  }
+  if (isPbkdf2Hash(stored)) {
+    const parts = stored.split('$');
+    const salt = parts[1];
+    const expectedHex = parts[2];
+    if (!salt || !expectedHex) return false;
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    const derivedBuf = crypto.pbkdf2Sync(plain, salt, 100000, expectedBuf.length, 'sha256');
     if (derivedBuf.length !== expectedBuf.length) return false;
     return crypto.timingSafeEqual(derivedBuf, expectedBuf);
   }
@@ -163,7 +285,7 @@ function cloneUsers(list: User[]): User[] {
 function buildInitialDefaultUsers(): User[] {
   const initialAdminPass = getConfiguredAdminEnvPassword() || '123';
   const initialStudentPass = (process.env.STUDENT_INITIAL_PASSWORD || '').trim() || '123';
-  return [
+  const baseUsers: User[] = [
     {
       id: 'USR-ADMIN-01',
       username: 'admin',
@@ -179,10 +301,75 @@ function buildInitialDefaultUsers(): User[] {
       isRoot: true,
     },
     {
+      id: 'USR-TCH-160897',
+      username: 'gv_nguyenvana',
+      password: 'scrypt$ff9e578f539464735d3fee1ec10f3aae$ebc3f183455e2a6a1875c7c967ddece999afedc437880d05f6ae6693a52bdc11fca3ea520661c445773debeeb8c23bcd544939671af105c524d2ccb13eda7463',
+      fullName: 'Thầy Nguyễn Văn A',
+      email: 'nguyenvana@gmail.com',
+      role: 'teacher',
+      subject: 'Tin học 11',
+      phone: '0987654321',
+      createdAt: '2026-10-31T12:19:20.897Z',
+      isActive: true,
+      isRoot: false,
+    },
+    {
+      id: 'USR-TCH-111757',
+      username: 'gv_lethib',
+      password: 'scrypt$05c9e2b73ef4a17f9a0ee0ced48c8432$a22fbd5103ce8103c9bf43ae55a5cb076686a6f7635df9fd57882300bb8f572c96bb95863feebf22daf312b8620db31c54e4c91ab1e3d0908383aef2f63e2f33',
+      fullName: 'Cô Lê Thị B',
+      email: 'lethib@thpt.edu.vn',
+      role: 'teacher',
+      subject: 'Tin học 10 (GDPT 2018)',
+      phone: '0909123456',
+      createdAt: '2026-10-31T12:35:11.757Z',
+      isActive: true,
+      isRoot: false,
+    },
+    {
+      id: 'USR-TCH-427109',
+      username: 'gv_lethimai',
+      password: 'scrypt$c7948559920fd5bd4fb185e645c13fb9$b4d4a8891d30fc38650284459ae5d488108c2fad051481e93ab51b5c31e5cc2c94c0f4a45d7a00f1f150fb3c04a37242f34dd5a1fa28b9a75f8548eeb0dae701',
+      fullName: 'Cô Lê Thị Mai',
+      email: 'mai.le@school.edu.vn',
+      role: 'teacher',
+      subject: 'Tin học THPT',
+      phone: '',
+      createdAt: '2026-11-01T07:50:27.109Z',
+      isActive: true,
+      isRoot: false,
+    },
+    {
+      id: 'USR-TCH-457376',
+      username: 'gv_nguyenhoa',
+      password: 'scrypt$137960d1d6efafe5ce69ebf4c58fa974$34e07b78c6d0b7d15741b5d4bb7abdd4740f4da21dcbf53833c6ef5830d701b6b8c415acf20f2ab4f2c4bcfdf3c5879fdc16c039068c64a65d37eaea2c268ee2',
+      fullName: 'Cô Nguyễn Thị Hoa',
+      email: 'hoa.nguyen@thpt.edu.vn',
+      role: 'teacher',
+      subject: 'Tin học 11 GDPT 2018',
+      phone: '',
+      createdAt: '2026-11-01T07:50:57.376Z',
+      isActive: true,
+      isRoot: false,
+    },
+    {
+      id: 'USR-TCH-862303',
+      username: 'maithanhvu',
+      password: 'scrypt$b824a466248bae015c8b73ef48516cb7$46dcdd3109c0b85cb92fafaf43478856e8ff0a4ba010d03f47a375acf9a23311e1b56199d12342a02496668313df536cb059388ede264d8490f86b7d78f2e2d8',
+      fullName: 'Mai Thanh Vũ',
+      email: '',
+      role: 'teacher',
+      subject: 'Tin học THPT (GDPT 2018)',
+      phone: '',
+      createdAt: '2026-11-28T01:37:42.303Z',
+      isActive: true,
+      isRoot: false,
+    },
+    {
       id: 'USR-STD-01',
       username: 'hocsinh',
       password: hashPassword(initialStudentPass),
-      fullName: 'Học sinh Ôn luyện',
+      fullName: 'Học sinh Ôन luyện',
       email: 'hocsinh@thpt.edu.vn',
       role: 'student',
       subject: 'Tin học THPT (GDPT 2018)',
@@ -193,12 +380,24 @@ function buildInitialDefaultUsers(): User[] {
       isRoot: false,
     },
   ];
+
+  const seedList = loadJsonFile<User[]>(SEED_USERS_FILE, []);
+  if (Array.isArray(seedList) && seedList.length > 0) {
+    for (const su of seedList) {
+      if (su && su.id && su.username && !baseUsers.some(b => b.id === su.id || b.username.toLowerCase() === su.username.toLowerCase())) {
+        baseUsers.push(su);
+      }
+    }
+  }
+
+  return baseUsers;
 }
 
 function persistUsersToDisk(list: User[]): void {
   usersMemoryCache = cloneUsers(list);
   saveJsonFile(USERS_FILE, usersMemoryCache);
   saveJsonFile(USERS_BACKUP_FILE, usersMemoryCache);
+  saveJsonFile(SEED_USERS_FILE, usersMemoryCache);
 }
 
 function getSyncedUsers(): User[] {
@@ -232,7 +431,7 @@ function getSyncedUsers(): User[] {
   }
   // Automatically migrate any legacy plaintext passwords on disk to scrypt hashes
   for (const u of list) {
-    if (u && u.password && !isScryptHash(u.password)) {
+    if (u && u.password && !isSupportedPasswordHash(u.password)) {
       u.password = hashPassword(String(u.password).trim());
       modified = true;
     }
@@ -3499,6 +3698,124 @@ YÊU CẦU BẮT BUỘC:
     return res.json({ user: sanitizeUser(user), token });
   });
 
+  // 12a. Firebase Google Sign-In Login (persistent cloud accounts across container restarts & days)
+  app.post('/api/auth/firebase-login', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    try {
+      const { idToken, cloudAccount } = req.body || {};
+      const verified = await verifyFirebaseIdToken(String(idToken || ''));
+      if (!verified || !verified.emailVerified || !verified.email) {
+        return res.status(401).json({
+          error: 'Không thể xác thực phiên đăng nhập Google. Vui lòng thử đăng nhập lại.',
+        });
+      }
+
+      const allUsers = getSyncedUsers();
+      const verifiedEmail = verified.email.toLowerCase();
+      const isBootstrapAdmin = verifiedEmail === BOOTSTRAP_ADMIN_EMAIL;
+
+      let matchedIndex = allUsers.findIndex(
+        u =>
+          (isBootstrapAdmin && (u.id === 'USR-ADMIN-01' || u.role === 'admin')) ||
+          (u.email && u.email.trim().toLowerCase() === verifiedEmail)
+      );
+
+      // If teacher account was loaded from persistent Firestore cloudAccount (e.g. after overnight server restart),
+      // verify email ownership matches the Google token and hydrate it into the running server immediately!
+      if (
+        cloudAccount &&
+        typeof cloudAccount === 'object' &&
+        (isBootstrapAdmin ||
+          (typeof cloudAccount.emailLower === 'string' &&
+            cloudAccount.emailLower.trim().toLowerCase() === verifiedEmail))
+      ) {
+        const cloudId = String(cloudAccount.id || '').trim();
+        const cloudUsername = String(cloudAccount.username || verifiedEmail.split('@')[0] || 'giaovien').trim();
+        const cloudRole: UserRole = isBootstrapAdmin
+          ? 'admin'
+          : cloudAccount.role === 'admin'
+          ? 'admin'
+          : cloudAccount.role === 'student'
+          ? 'student'
+          : 'teacher';
+        const cloudPassHash = isSupportedPasswordHash(cloudAccount.passwordHash)
+          ? String(cloudAccount.passwordHash)
+          : undefined;
+        const cloudPwdVer = String(cloudAccount.passwordLastChanged || '').trim() || undefined;
+
+        if (matchedIndex === -1 && cloudId) {
+          matchedIndex = allUsers.findIndex(
+            u => u.id === cloudId || u.username.toLowerCase() === cloudUsername.toLowerCase()
+          );
+        }
+
+        if (matchedIndex === -1) {
+          const hydratedUser: User = {
+            id: cloudId || `USR-TCH-${Date.now().toString().slice(-6)}`,
+            username: cloudUsername,
+            password: cloudPassHash || hashPassword(crypto.randomBytes(16).toString('hex')),
+            fullName: String(cloudAccount.fullName || verified.name || cloudUsername).trim(),
+            email: String(cloudAccount.email || verifiedEmail).trim(),
+            role: cloudRole,
+            subject: String(cloudAccount.subject || 'Tin học THPT (GDPT 2018)').trim(),
+            phone: String(cloudAccount.phone || '').trim(),
+            createdAt:
+              typeof cloudAccount.createdAt === 'string' && cloudAccount.createdAt
+                ? cloudAccount.createdAt
+                : new Date().toISOString(),
+            lastLogin: new Date().toISOString(),
+            passwordLastChanged: cloudPwdVer,
+            isActive: cloudAccount.isActive !== false,
+            isRoot: isBootstrapAdmin || Boolean(cloudAccount.isRoot),
+          };
+          allUsers.push(hydratedUser);
+          matchedIndex = allUsers.length - 1;
+        } else {
+          const existingUser = allUsers[matchedIndex];
+          existingUser.fullName = String(cloudAccount.fullName || existingUser.fullName).trim();
+          existingUser.email = String(cloudAccount.email || existingUser.email || verifiedEmail).trim();
+          existingUser.subject = String(cloudAccount.subject || existingUser.subject || 'Tin học THPT (GDPT 2018)').trim();
+          existingUser.phone = String(cloudAccount.phone ?? existingUser.phone ?? '').trim();
+          existingUser.isActive = isBootstrapAdmin ? true : cloudAccount.isActive !== false;
+          if (cloudPassHash) {
+            existingUser.password = cloudPassHash;
+            if (existingUser.id === 'USR-ADMIN-01' || existingUser.role === 'admin') {
+              adminRuntimePasswordOverride = true;
+            }
+          }
+          if (cloudPwdVer) {
+            existingUser.passwordLastChanged = cloudPwdVer;
+          }
+          allUsers[matchedIndex] = existingUser;
+        }
+      }
+
+      if (matchedIndex === -1) {
+        return res.status(403).json({
+          error: `Tài khoản Google (${verifiedEmail}) chưa được Quản trị viên cấp quyền giáo viên. Vui lòng liên hệ Quản trị viên để thêm email này vào danh sách tài khoản.`,
+        });
+      }
+
+      const user = allUsers[matchedIndex];
+      if (!user.isActive) {
+        return res.status(403).json({
+          error: 'Tài khoản này hiện đang bị tạm khóa. Vui lòng liên hệ Quản trị viên để kích hoạt.',
+        });
+      }
+
+      user.lastLogin = new Date().toISOString();
+      persistUsersToDisk(allUsers);
+      const token = createSessionToken(user);
+      return res.json({ user: sanitizeUser(user), token });
+    } catch (err: any) {
+      console.error('Firebase login error:', err);
+      return res.status(500).json({ error: 'Lỗi xác thực Google: ' + (err?.message || 'Unknown error') });
+    }
+  });
+
   // 12b. Verify active session & detect cross-device password changes
   app.get('/api/auth/me', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -3560,14 +3877,14 @@ YÊU CẦU BẮT BUỘC:
       });
     }
 
-    const { username, password, fullName, email, subject, phone, role } = req.body || {};
-    if (!username || !password || !fullName) {
+    const { id: requestedId, username, password, passwordHash, fullName, email, subject, phone, role } = req.body || {};
+    if (!username || (!password && !isSupportedPasswordHash(passwordHash)) || !fullName) {
       return res.status(400).json({ error: 'Họ tên, tên đăng nhập và mật khẩu là bắt buộc.' });
     }
 
     const cleanUsername = String(username).trim();
-    const cleanPass = String(password).trim();
-    if (cleanPass.length < 3) {
+    const cleanPass = String(password || '').trim();
+    if (!isSupportedPasswordHash(passwordHash) && cleanPass.length < 3) {
       return res.status(400).json({ error: 'Mật khẩu phải có ít nhất 3 ký tự.' });
     }
 
@@ -3580,11 +3897,15 @@ YÊU CẦU BẮT BUỘC:
     const userRole: UserRole = role === 'student' ? 'student' : 'teacher';
     const prefix = userRole === 'student' ? 'USR-STD' : 'USR-TCH';
     const nowIso = new Date().toISOString();
+    const safeRequestedId =
+      typeof requestedId === 'string' && /^[a-zA-Z0-9_-]{3,64}$/.test(requestedId.trim())
+        ? requestedId.trim()
+        : `${prefix}-${Date.now().toString().slice(-6)}`;
 
     const newUser: User = {
-      id: `${prefix}-${Date.now().toString().slice(-6)}`,
+      id: safeRequestedId,
       username: cleanUsername,
-      password: hashPassword(cleanPass),
+      password: isSupportedPasswordHash(passwordHash) ? String(passwordHash) : hashPassword(cleanPass),
       fullName: String(fullName).trim(),
       email: email ? String(email).trim() : '',
       role: userRole,
@@ -3603,6 +3924,91 @@ YÊU CẦU BẮT BUỘC:
     } catch (_) {}
 
     return res.status(201).json(sanitizeUser(newUser));
+  });
+
+  // 14a-cloud. Hydrate permanent teacher/admin accounts from Firestore (verified Google Admin only)
+  app.post('/api/users/hydrate-from-cloud', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    try {
+      const { idToken, accounts } = req.body || {};
+      const verified = await verifyFirebaseIdToken(String(idToken || ''));
+      if (!verified || !verified.emailVerified) {
+        return res.status(401).json({ error: 'Phiên xác thực Google không hợp lệ.' });
+      }
+      const allUsers = getSyncedUsers();
+      const isVerifiedAdmin =
+        verified.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL ||
+        allUsers.some(
+          u => u.role === 'admin' && u.email && u.email.trim().toLowerCase() === verified.email.toLowerCase()
+        );
+      if (!isVerifiedAdmin) {
+        return res.status(403).json({ error: 'Chỉ Quản trị viên mới có quyền đồng bộ danh sách tài khoản từ đám mây.' });
+      }
+
+      if (!Array.isArray(accounts) || accounts.length === 0) {
+        return res.json({ success: true, hydrated: 0, total: allUsers.length, users: allUsers.map(sanitizeUser) });
+      }
+
+      let hydrated = 0;
+      for (const acc of accounts) {
+        if (!acc || typeof acc !== 'object' || !acc.id || !acc.username) continue;
+        const cleanId = String(acc.id).trim();
+        const cleanUsername = String(acc.username).trim();
+        const idx = allUsers.findIndex(
+          u => u.id === cleanId || u.username.toLowerCase() === cleanUsername.toLowerCase()
+        );
+        const validHash = isSupportedPasswordHash(acc.passwordHash) ? String(acc.passwordHash) : undefined;
+        const role: UserRole =
+          acc.role === 'admin' ? 'admin' : acc.role === 'student' ? 'student' : 'teacher';
+
+        if (idx === -1) {
+          allUsers.push({
+            id: cleanId,
+            username: cleanUsername,
+            password: validHash || hashPassword(crypto.randomBytes(16).toString('hex')),
+            fullName: String(acc.fullName || cleanUsername).trim(),
+            email: String(acc.email || '').trim(),
+            role,
+            subject: String(acc.subject || 'Tin học THPT (GDPT 2018)').trim(),
+            phone: String(acc.phone || '').trim(),
+            createdAt: typeof acc.createdAt === 'string' && acc.createdAt ? acc.createdAt : new Date().toISOString(),
+            passwordLastChanged: String(acc.passwordLastChanged || '').trim() || undefined,
+            isActive: acc.isActive !== false,
+            isRoot: Boolean(acc.isRoot),
+          });
+          hydrated++;
+        } else {
+          const existingUser = allUsers[idx];
+          existingUser.fullName = String(acc.fullName || existingUser.fullName).trim();
+          existingUser.email = String(acc.email ?? existingUser.email ?? '').trim();
+          existingUser.subject = String(acc.subject || existingUser.subject || 'Tin học THPT (GDPT 2018)').trim();
+          existingUser.phone = String(acc.phone ?? existingUser.phone ?? '').trim();
+          existingUser.isActive = existingUser.isRoot ? true : acc.isActive !== false;
+          if (validHash) {
+            existingUser.password = validHash;
+            if (existingUser.id === 'USR-ADMIN-01' || existingUser.role === 'admin') {
+              adminRuntimePasswordOverride = true;
+            }
+          }
+          if (acc.passwordLastChanged) {
+            existingUser.passwordLastChanged = String(acc.passwordLastChanged).trim();
+          }
+          allUsers[idx] = existingUser;
+          hydrated++;
+        }
+      }
+
+      persistUsersToDisk(allUsers);
+      return res.json({
+        success: true,
+        hydrated,
+        total: allUsers.length,
+        users: allUsers.map(sanitizeUser),
+      });
+    } catch (err: any) {
+      console.error('Hydrate from cloud error:', err);
+      return res.status(500).json({ error: 'Lỗi đồng bộ tài khoản đám mây: ' + (err?.message || 'Unknown error') });
+    }
   });
 
   // 14a. Legacy /api/users/sync endpoint: NEVER allows any client to overwrite passwords on the server

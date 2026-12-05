@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authorized system administrator role document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Verified administrator email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "TeacherAccount": {
+      "title": "TeacherAccount",
+      "description": "Persistent teacher, admin, or student account record synchronized across days and devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable unique account identifier (matches document ID)."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "description": "Display login username."
+        },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "description": "Lowercase normalized username for uniqueness and lookup."
+        },
+        "passwordHash": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Cryptographic salted password hash (never plaintext)."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Full display name of the teacher or administrator."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Google email address linked to this account for persistent cross-day login."
+        },
+        "emailLower": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Lowercase normalized email address used for secure owner matching."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "teacher", "student"],
+          "description": "Account authorization role."
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Teaching subject specialization."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Optional contact phone number."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the account is active and permitted to sign in."
+        },
+        "isRoot": {
+          "type": "boolean",
+          "description": "True only for the protected root administrator account."
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID bound to this account upon Google Sign-In."
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the administrator who created this record."
+        },
+        "passwordLastChanged": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp version used to invalidate stale sessions on password change."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last account modification."
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "usernameLower",
+        "passwordHash",
+        "fullName",
+        "email",
+        "emailLower",
+        "role",
+        "subject",
+        "phone",
+        "isActive",
+        "isRoot",
+        "ownerUid",
+        "createdByUid",
+        "passwordLastChanged",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Registry of additional administrators authorized by Firebase Auth UID."
+    },
+    "/teacherAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/TeacherAccount" },
+      "description": "Persistent cloud directory of teacher, admin, and student accounts."
+    }
+  }
+}
