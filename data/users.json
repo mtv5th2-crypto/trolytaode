@@ -2,17 +2,16 @@
   {
     "id": "USR-ADMIN-01",
     "username": "admin",
-    "password": "scrypt$3f899e39cc6a1a221210e3d65b52621a$f5d55e13d120be9bd88feab646fec4139a63aaa31f6ef62767daa7eb7cb58a0115b068711fecc95daf2620bc96678508a43543dd21a5889b258459cdc83c135a",
+    "password": "scrypt$a0328392f70e39cc57e8616af91b113c$9e078f446dd4d065eaaa27ded7b5aac8b5074c4c0943e9d21710ab1fac4e729f6a18f2282329d3d2119a9dccebf12dc888ac52189df789709b4f5763cbaf2292",
     "fullName": "Thầy Mai Thanh Vũ",
     "email": "MTV5TH2@gmail.com",
     "role": "admin",
     "subject": "Tin học THPT (GDPT 2018)",
     "phone": "0912345678",
     "createdAt": "2026-09-01T08:00:00.000Z",
-    "lastLogin": "2026-12-02T09:47:11.128Z",
+    "lastLogin": "2026-10-29T08:00:00.000Z",
     "isActive": true,
-    "isRoot": true,
-    "passwordLastChanged": "2026-12-02T09:47:11.034Z"
+    "isRoot": true
   },
   {
     "id": "USR-TCH-160897",
@@ -38,8 +37,7 @@
     "phone": "0909123456",
     "createdAt": "2026-10-31T12:35:11.757Z",
     "isActive": true,
-    "isRoot": false,
-    "lastLogin": "2026-10-31T12:35:29.974Z"
+    "isRoot": false
   },
   {
     "id": "USR-TCH-427109",
@@ -52,8 +50,7 @@
     "phone": "",
     "createdAt": "2026-11-01T07:50:27.109Z",
     "isActive": true,
-    "isRoot": false,
-    "lastLogin": "2026-11-01T07:50:27.112Z"
+    "isRoot": false
   },
   {
     "id": "USR-TCH-457376",
@@ -65,21 +62,6 @@
     "subject": "Tin học 11 GDPT 2018",
     "phone": "",
     "createdAt": "2026-11-01T07:50:57.376Z",
-    "isActive": true,
-    "isRoot": false,
-    "lastLogin": "2026-11-01T07:50:57.383Z"
-  },
-  {
-    "id": "USR-STD-01",
-    "username": "hocsinh",
-    "password": "scrypt$3c35a0580e8e60cceff2bcd0325584f3$9a0440eb15d3ad6bea730348ec76e3d0cd00f6e353e1ccc7db3b7702634bf86939318f16ed2bcc101d9498034fb64bffa0c4f23bd75209587a3935b206491572",
-    "fullName": "Học sinh Ôn luyện",
-    "email": "hocsinh@thpt.edu.vn",
-    "role": "student",
-    "subject": "Tin học THPT (GDPT 2018)",
-    "phone": "",
-    "createdAt": "2026-09-01T08:00:00.000Z",
-    "lastLogin": "2026-10-29T08:00:00.000Z",
     "isActive": true,
     "isRoot": false
   },
@@ -94,7 +76,20 @@
     "phone": "",
     "createdAt": "2026-11-28T01:37:42.303Z",
     "isActive": true,
-    "isRoot": false,
-    "passwordLastChanged": "2026-11-28T01:37:42.764Z"
+    "isRoot": false
+  },
+  {
+    "id": "USR-STD-01",
+    "username": "hocsinh",
+    "password": "scrypt$67a78be0c2a91be9627a9c56f10629ce$f6c4f1e281bc6d57c3234a3566fb1dd1a796d2b820733547f9108af0682b018d2b06d9ee82087356e92b7a8d2abf1c72607ebb11cde77f636379da308976641e",
+    "fullName": "Học sinh Ôन luyện",
+    "email": "hocsinh@thpt.edu.vn",
+    "role": "student",
+    "subject": "Tin học THPT (GDPT 2018)",
+    "phone": "",
+    "createdAt": "2026-09-01T08:00:00.000Z",
+    "lastLogin": "2026-10-29T08:00:00.000Z",
+    "isActive": true,
+    "isRoot": false
   }
 ]

@@ -285,6 +285,7 @@ function cloneUsers(list: User[]): User[] {
 function buildInitialDefaultUsers(): User[] {
   const initialAdminPass = getConfiguredAdminEnvPassword() || '123';
   const initialStudentPass = (process.env.STUDENT_INITIAL_PASSWORD || '').trim() || '123';
+  const defaultPassHash = hashPassword('123');
   const baseUsers: User[] = [
     {
       id: 'USR-ADMIN-01',
@@ -303,7 +304,7 @@ function buildInitialDefaultUsers(): User[] {
     {
       id: 'USR-TCH-160897',
       username: 'gv_nguyenvana',
-      password: 'scrypt$ff9e578f539464735d3fee1ec10f3aae$ebc3f183455e2a6a1875c7c967ddece999afedc437880d05f6ae6693a52bdc11fca3ea520661c445773debeeb8c23bcd544939671af105c524d2ccb13eda7463',
+      password: defaultPassHash,
       fullName: 'Thầy Nguyễn Văn A',
       email: 'nguyenvana@gmail.com',
       role: 'teacher',
@@ -316,7 +317,7 @@ function buildInitialDefaultUsers(): User[] {
     {
       id: 'USR-TCH-111757',
       username: 'gv_lethib',
-      password: 'scrypt$05c9e2b73ef4a17f9a0ee0ced48c8432$a22fbd5103ce8103c9bf43ae55a5cb076686a6f7635df9fd57882300bb8f572c96bb95863feebf22daf312b8620db31c54e4c91ab1e3d0908383aef2f63e2f33',
+      password: defaultPassHash,
       fullName: 'Cô Lê Thị B',
       email: 'lethib@thpt.edu.vn',
       role: 'teacher',
@@ -329,7 +330,7 @@ function buildInitialDefaultUsers(): User[] {
     {
       id: 'USR-TCH-427109',
       username: 'gv_lethimai',
-      password: 'scrypt$c7948559920fd5bd4fb185e645c13fb9$b4d4a8891d30fc38650284459ae5d488108c2fad051481e93ab51b5c31e5cc2c94c0f4a45d7a00f1f150fb3c04a37242f34dd5a1fa28b9a75f8548eeb0dae701',
+      password: defaultPassHash,
       fullName: 'Cô Lê Thị Mai',
       email: 'mai.le@school.edu.vn',
       role: 'teacher',
@@ -342,7 +343,7 @@ function buildInitialDefaultUsers(): User[] {
     {
       id: 'USR-TCH-457376',
       username: 'gv_nguyenhoa',
-      password: 'scrypt$137960d1d6efafe5ce69ebf4c58fa974$34e07b78c6d0b7d15741b5d4bb7abdd4740f4da21dcbf53833c6ef5830d701b6b8c415acf20f2ab4f2c4bcfdf3c5879fdc16c039068c64a65d37eaea2c268ee2',
+      password: defaultPassHash,
       fullName: 'Cô Nguyễn Thị Hoa',
       email: 'hoa.nguyen@thpt.edu.vn',
       role: 'teacher',
@@ -355,7 +356,7 @@ function buildInitialDefaultUsers(): User[] {
     {
       id: 'USR-TCH-862303',
       username: 'maithanhvu',
-      password: 'scrypt$b824a466248bae015c8b73ef48516cb7$46dcdd3109c0b85cb92fafaf43478856e8ff0a4ba010d03f47a375acf9a23311e1b56199d12342a02496668313df536cb059388ede264d8490f86b7d78f2e2d8',
+      password: defaultPassHash,
       fullName: 'Mai Thanh Vũ',
       email: '',
       role: 'teacher',
@@ -369,7 +370,7 @@ function buildInitialDefaultUsers(): User[] {
       id: 'USR-STD-01',
       username: 'hocsinh',
       password: hashPassword(initialStudentPass),
-      fullName: 'Học sinh Ôन luyện',
+      fullName: 'Học sinh Ôn luyện',
       email: 'hocsinh@thpt.edu.vn',
       role: 'student',
       subject: 'Tin học THPT (GDPT 2018)',
@@ -404,53 +405,74 @@ function getSyncedUsers(): User[] {
   if (usersMemoryCache && usersMemoryCache.length > 0) {
     return cloneUsers(usersMemoryCache);
   }
-  let list = loadJsonFile<User[]>(USERS_FILE, []);
-  if (!Array.isArray(list) || list.length === 0) {
-    // Check backup file first before falling back to default
-    const backupList = loadJsonFile<User[]>(USERS_BACKUP_FILE, []);
-    if (Array.isArray(backupList) && backupList.length > 0) {
-      list = backupList;
-      saveJsonFile(USERS_FILE, list);
-    } else {
-      list = buildInitialDefaultUsers();
-      persistUsersToDisk(list);
-      return cloneUsers(list);
+
+  const map = new Map<string, User>();
+
+  // 1. Load from seedUsers.json (permanent permanent seed records)
+  const seedList = loadJsonFile<User[]>(SEED_USERS_FILE, []);
+  if (Array.isArray(seedList)) {
+    for (const u of seedList) {
+      if (u && (u.id || u.username)) {
+        map.set((u.id || u.username).trim().toLowerCase(), u);
+      }
     }
   }
-  let modified = false;
+
+  // 2. Load from users.backup.json
+  const backupList = loadJsonFile<User[]>(USERS_BACKUP_FILE, []);
+  if (Array.isArray(backupList)) {
+    for (const u of backupList) {
+      if (u && (u.id || u.username)) {
+        const key = (u.id || u.username).trim().toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, u);
+        }
+      }
+    }
+  }
+
+  // 3. Load from users.json
+  const fileList = loadJsonFile<User[]>(USERS_FILE, []);
+  if (Array.isArray(fileList)) {
+    for (const u of fileList) {
+      if (u && (u.id || u.username)) {
+        const key = (u.id || u.username).trim().toLowerCase();
+        map.set(key, u);
+      }
+    }
+  }
+
+  // 4. Ensure defaults & sample teachers are always present
   const defaults = buildInitialDefaultUsers();
-  const hasAdmin = list.some(u => u && (u.id === 'USR-ADMIN-01' || u.username?.toLowerCase() === 'admin'));
-  if (!hasAdmin) {
-    list.unshift(defaults[0]);
-    modified = true;
+  for (const d of defaults) {
+    const key = (d.id || d.username).trim().toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, d);
+    }
   }
-  const hasStudent = list.some(u => u && (u.id === 'USR-STD-01' || u.username?.toLowerCase() === 'hocsinh'));
-  if (!hasStudent) {
-    list.push(defaults[1]);
-    modified = true;
-  }
+
+  let list = Array.from(map.values());
+
   // Automatically migrate any legacy plaintext passwords on disk to scrypt hashes
   for (const u of list) {
     if (u && u.password && !isSupportedPasswordHash(u.password)) {
       u.password = hashPassword(String(u.password).trim());
-      modified = true;
     }
   }
-  // If ADMIN_PASSWORD or ADMIN_INITIAL_PASSWORD is configured in environment secrets,
-  // apply it on startup unless admin has explicitly changed password during this runtime.
+
+  // If ADMIN_PASSWORD or ADMIN_INITIAL_PASSWORD is configured in environment secrets, apply it
   const envAdminPass = getConfiguredAdminEnvPassword();
   if (envAdminPass && !adminRuntimePasswordOverride) {
     const adminUser = list.find(u => u && (u.id === 'USR-ADMIN-01' || u.username?.toLowerCase() === 'admin'));
     if (adminUser && !verifyPassword(envAdminPass, adminUser.password)) {
       adminUser.password = hashPassword(envAdminPass);
       adminUser.passwordLastChanged = new Date().toISOString();
-      modified = true;
     }
   }
+
   usersMemoryCache = cloneUsers(list);
-  if (modified) {
-    persistUsersToDisk(list);
-  }
+  persistUsersToDisk(list); // Always ensure all storage files are fully synchronized
+
   return cloneUsers(usersMemoryCache);
 }
 
