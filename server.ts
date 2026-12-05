@@ -2713,7 +2713,7 @@ ${l.coreSummary}`
 
       const prompt = `Bạn là giáo viên cốt cán môn Tin học THPT (${grade || 'THPT'}, bộ sách Kết nối tri thức với cuộc sống - GDPT 2018).
 Hãy biên soạn NỘI DUNG ÔN TẬP CỐT LÕI cho từng bài học sau đây, tuân thủ TUYỆT ĐỐI 4 yêu cầu:
-1. "coreSummary" (Nội dung chính bám sát YCCĐ): Chắt lọc đúng nội dung trọng tâm của bài theo Yêu cầu cần đạt (YCCĐ), trình bày đánh số 1., 2., 3. ngắn gọn, chính xác theo SGK, KHÔNG bịa kiến thức ngoài SGK.
+1. "coreSummary" (Nội dung cốt lõi bám sát YCCĐ & Từ khoá/Quy tắc/Nguyên tắc): Chắt lọc đúng nội dung trọng tâm của bài theo Yêu cầu cần đạt (YCCĐ). BẮT BUỘC liệt kê rõ các từ khoá quan trọng, các quy tắc, nguyên tắc, quy định (nếu có) của bài học theo Sách giáo khoa, trình bày đánh số 1., 2., 3. ngắn gọn, chính xác, KHÔNG bịa kiến thức ngoài SGK.
 2. "practicalSteps" (Các bước thao tác thực hành): Nếu bài có thao tác thực hành phần mềm/thiết bị/mạng/CSDL/web (ví dụ Inkscape, GIMP, HeidiSQL, làm phim, chia sẻ mạng, tạo trang web, sử dụng thiết bị số, viết & gỡ lỗi chương trình...), viết rõ từng bước "Bước 1: ...\\nBước 2: ...". Nếu bài thuần lí thuyết không có thao tác thực hành thì trả về chuỗi rỗng "".
 3. "commandsAndExamples" (Ý nghĩa câu lệnh / Công thức tính toán & Ví dụ minh hoạ): Nếu bài có tính toán (đổi đơn vị đo thông tin, nhị phân ↔ thập phân, phép toán lôgic, tính dung lượng ảnh, cổng lôgic, địa chỉ IPv4...) HOẶC có câu lệnh/thẻ code (Python, SQL, HTML, CSS), hãy:
    - Nêu rõ ý nghĩa của từng câu lệnh / thẻ / công thức cốt lõi trong bài.
