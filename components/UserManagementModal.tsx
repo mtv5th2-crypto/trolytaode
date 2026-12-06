@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
-import { authService, ROOT_ADMIN_USER } from '../services/authService';
+import { authService, ROOT_ADMIN_USER, type CloudSyncStatus } from '../services/authService';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { 
   ShieldCheck, 
@@ -28,7 +28,9 @@ import {
   ArrowRight,
   ChevronRight,
   Eye,
-  EyeOff
+  EyeOff,
+  Cloud,
+  CloudOff
 } from 'lucide-react';
 
 interface Props {
@@ -80,7 +82,20 @@ export const UserManagementModal: React.FC<Props> = ({
   // Notification / success banner
   const [bannerMessage, setBannerMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Firebase Cloud persistent storage status
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() => authService.getCloudStatus());
+  const [cloudActionLoading, setCloudActionLoading] = useState(false);
+  const [backingUpUserId, setBackingUpUserId] = useState<string | null>(null);
+
   const isAdmin = currentUser?.role === 'admin';
+
+  useEffect(() => {
+    setCloudStatus(authService.getCloudStatus());
+    const unsub = authService.subscribeCloudStatus((status) => {
+      setCloudStatus(status);
+    });
+    return () => unsub();
+  }, []);
 
   // Load users list
   const loadUsersList = async () => {
@@ -152,6 +167,82 @@ export const UserManagementModal: React.FC<Props> = ({
     showNotification('Đã đăng xuất khỏi hệ thống.');
   };
 
+  const handleGoogleLoginInModal = async () => {
+    setLoginError(null);
+    try {
+      setLoginLoading(true);
+      const user = await authService.loginWithGoogle();
+      onUserChanged(user);
+      showNotification(`Đăng nhập Google thành công! Đã đồng bộ dữ liệu vĩnh viễn cho ${user.fullName}.`);
+      await loadUsersList();
+      if (user.role === 'admin') {
+        setActiveTab('teachers_list');
+      } else {
+        setActiveTab('profile');
+      }
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setLoginError('Bạn đã đóng cửa sổ đăng nhập Google.');
+      } else {
+        setLoginError(err?.message || 'Đăng nhập bằng Google thất bại.');
+      }
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleConnectGoogleAdminCloud = async (): Promise<boolean> => {
+    try {
+      setCloudActionLoading(true);
+      const result = await authService.connectGoogleAdminCloud();
+      await loadUsersList();
+      showNotification(
+        `Đã kết nối đám mây Firebase (${result.email}) và đồng bộ ${result.cloudCount} tài khoản vĩnh viễn!`
+      );
+      return true;
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showNotification('Bạn đã đóng cửa sổ kết nối Google Quản trị.', 'error');
+      } else {
+        showNotification(err?.message || 'Không thể kết nối Firebase Cloud.', 'error');
+      }
+      return false;
+    } finally {
+      setCloudActionLoading(false);
+    }
+  };
+
+  const handleSyncCloudNow = async () => {
+    try {
+      setCloudActionLoading(true);
+      const res = await authService.syncCloudAccountsNow();
+      await loadUsersList();
+      showNotification(
+        `Đã đồng bộ thành công ${res.cloudCount} tài khoản từ đám mây Firebase Firestore (tổng ${res.totalUsers} tài khoản).`
+      );
+    } catch (err: any) {
+      showNotification(err?.message || 'Đồng bộ đám mây thất bại.', 'error');
+    } finally {
+      setCloudActionLoading(false);
+    }
+  };
+
+  const handleBackupSingleAccount = async (targetUser: User) => {
+    try {
+      setBackingUpUserId(targetUser.id);
+      await authService.backupAccountToCloud(targetUser, '123');
+      showNotification(
+        `Đã sao lưu vĩnh viễn tài khoản "${targetUser.fullName}" lên đám mây Firebase Firestore! Tài khoản sẽ không bao giờ bị mất khi hệ thống khởi động lại.`
+      );
+    } catch (err: any) {
+      showNotification(err?.message || 'Không thể sao lưu tài khoản lên đám mây.', 'error');
+    } finally {
+      setBackingUpUserId(null);
+    }
+  };
+
   const handleCreateTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError(null);
@@ -166,6 +257,23 @@ export const UserManagementModal: React.FC<Props> = ({
 
     try {
       setAddLoading(true);
+
+      // Ensure Admin's Firebase Cloud session is connected so the new teacher account is stored PERMANENTLY in Firestore
+      if (!authService.getCloudStatus().isAdmin) {
+        try {
+          await authService.connectGoogleAdminCloud();
+        } catch (cloudConnectErr: any) {
+          const code = cloudConnectErr?.code || '';
+          setAddError(
+            code === 'auth/popup-closed-by-user'
+              ? 'Vui lòng hoàn tất đăng nhập Google Quản trị viên (MTV5TH2@gmail.com) để lưu tài khoản vĩnh viễn lên Firebase Cloud, tránh bị mất sau khi máy chủ khởi động lại.'
+              : cloudConnectErr?.message ||
+                  'Cần kết nối Google Quản trị viên (MTV5TH2@gmail.com) để lưu tài khoản vĩnh viễn lên Firebase Cloud.'
+          );
+          return;
+        }
+      }
+
       const created = await authService.createTeacher({
         username: cleanUser,
         password: cleanPass,
@@ -191,7 +299,11 @@ export const UserManagementModal: React.FC<Props> = ({
       setNewEmail('');
       setNewPhone('');
 
-      showNotification(`Đã tạo thành công tài khoản "${created.fullName}" (Tên đăng nhập: ${created.username}, Mật khẩu: ${cleanPass}) và lưu vào danh sách tài khoản!`);
+      showNotification(
+        created.persistedToCloud
+          ? `Đã tạo và LƯU VĨNH VIỄN tài khoản "${created.fullName}" (${created.username}) lên đám mây Firebase Firestore! Tài khoản sẽ không bị mất khi hệ thống khởi động lại.`
+          : `Đã tạo tài khoản "${created.fullName}" (${created.username}). Hãy kết nối Google Quản trị để sao lưu vĩnh viễn lên đám mây.`
+      );
 
       // Refresh from server to guarantee sync
       await loadUsersList();
@@ -455,6 +567,80 @@ export const UserManagementModal: React.FC<Props> = ({
         {/* Content Body */}
         <div className="p-5 sm:p-6 overflow-y-auto flex-1 bg-slate-50/50">
           
+          {/* FIREBASE CLOUD PERSISTENCE STATUS BAR (ADMIN ONLY) */}
+          {isAdmin && (activeTab === 'create_teacher' || activeTab === 'teachers_list') && (
+            <div
+              className={`mb-4 p-3.5 rounded-2xl border flex items-center justify-between flex-wrap gap-3 ${
+                cloudStatus.isAdmin
+                  ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                <div
+                  className={`p-2 rounded-xl flex-shrink-0 ${
+                    cloudStatus.isAdmin
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-500 text-white'
+                  }`}
+                >
+                  {cloudStatus.isAdmin ? <Cloud className="w-4 h-4" /> : <CloudOff className="w-4 h-4" />}
+                </div>
+                <div className="text-xs leading-relaxed">
+                  {cloudStatus.isAdmin ? (
+                    <>
+                      <div className="font-bold text-emerald-900">
+                        Lưu trữ vĩnh viễn Firebase Cloud đang BẬT ({cloudStatus.email})
+                      </div>
+                      <div className="text-[11px] text-emerald-800/90 mt-0.5">
+                        Đang bảo vệ <strong>{cloudStatus.cloudCount} tài khoản</strong> trên cơ sở dữ liệu đám mây — không bao giờ bị mất khi hệ thống khởi động lại qua ngày mới.
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-bold text-amber-900">
+                        Cần kết nối Google Quản trị để lưu tài khoản vĩnh viễn qua ngày mới
+                      </div>
+                      <div className="text-[11px] text-amber-900/90 mt-0.5">
+                        Bấm nút bên cạnh để xác thực Google (<strong>MTV5TH2@gmail.com</strong>). Mọi tài khoản giáo viên tạo mới sẽ được ghi vĩnh viễn vào Firebase Firestore.
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {cloudStatus.isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={handleSyncCloudNow}
+                    disabled={cloudActionLoading || cloudStatus.syncing}
+                    className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        cloudActionLoading || cloudStatus.syncing ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>Đồng bộ Cloud</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleConnectGoogleAdminCloud}
+                    disabled={cloudActionLoading}
+                    className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition disabled:opacity-50"
+                  >
+                    <Cloud className="w-3.5 h-3.5" />
+                    <span>
+                      {cloudActionLoading ? 'Đang kết nối...' : 'Kết nối Google Quản trị'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* TAB: TẠO TÀI KHOẢN GIÁO VIÊN MỚI (ADMIN ONLY) */}
           {activeTab === 'create_teacher' && isAdmin && (
             <div className="space-y-4">
@@ -468,7 +654,7 @@ export const UserManagementModal: React.FC<Props> = ({
                       Tạo Tài Khoản Giáo Viên / Học Sinh Mới
                     </h3>
                     <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                      Điền thông tin bên dưới để cấp tài khoản cho giáo viên hoặc học sinh. Tài khoản Học sinh khi đăng nhập sẽ <strong>chỉ hiển thị duy nhất thẻ chức năng &quot;Soạn đề&quot;</strong> để tự ôn luyện.
+                      Điền thông tin bên dưới để cấp tài khoản vĩnh viễn trên đám mây Firebase cho giáo viên hoặc học sinh. Tài khoản Học sinh khi đăng nhập sẽ <strong>chỉ hiển thị duy nhất thẻ chức năng &quot;Soạn đề&quot;</strong> để tự ôn luyện.
                     </p>
                   </div>
                 </div>
@@ -603,15 +789,18 @@ export const UserManagementModal: React.FC<Props> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">
-                      Email liên hệ (nếu có):
+                      Email Google (Gmail) — Khuyên nhập để giáo viên đăng nhập vĩnh viễn:
                     </label>
                     <input
                       type="email"
                       value={newEmail}
                       onChange={(e) => setNewEmail(e.target.value)}
-                      placeholder="nam@thpt.edu.vn"
-                      className="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                      placeholder="giaovien@gmail.com"
+                      className="w-full px-3.5 py-2.5 text-xs border border-emerald-300 bg-emerald-50/30 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                     />
+                    <span className="text-[10px] text-emerald-700 block mt-1">
+                      Giáo viên có thể bấm &quot;Đăng nhập bằng Google&quot; mọi ngày, kể cả ngay sau khi máy chủ khởi động lại
+                    </span>
                   </div>
 
                   <div>
@@ -886,6 +1075,26 @@ export const UserManagementModal: React.FC<Props> = ({
                                     Đang khóa
                                   </span>
                                 )}
+                                {cloudStatus.cloudAccountIds.includes(t.id) ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full border border-emerald-200"
+                                    title="Đã lưu vĩnh viễn trên Firebase Firestore"
+                                  >
+                                    <Cloud className="w-3 h-3" />
+                                    Lưu Cloud vĩnh viễn
+                                  </span>
+                                ) : cloudStatus.isAdmin ? (
+                                  <button
+                                    type="button"
+                                    disabled={backingUpUserId === t.id}
+                                    onClick={() => handleBackupSingleAccount(t)}
+                                    className="inline-flex items-center gap-1 text-[10px] bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full border border-amber-300 transition disabled:opacity-50"
+                                    title="Sao lưu tài khoản này vĩnh viễn lên Firebase Cloud"
+                                  >
+                                    <Cloud className="w-3 h-3" />
+                                    {backingUpUserId === t.id ? 'Đang lưu...' : 'Sao lưu lên Cloud'}
+                                  </button>
+                                ) : null}
                               </div>
 
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-slate-500 mt-2">
@@ -1151,6 +1360,18 @@ export const UserManagementModal: React.FC<Props> = ({
                   <span>{loginError}</span>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={handleGoogleLoginInModal}
+                disabled={loginLoading}
+                className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-200 hover:border-sky-400 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 shadow-2xs disabled:opacity-50"
+              >
+                <Cloud className="w-4 h-4 text-sky-600" />
+                <span>
+                  {loginLoading ? 'Đang xác thực Google...' : 'Đăng nhập bằng Google (Đồng bộ vĩnh viễn Cloud)'}
+                </span>
+              </button>
 
               <form onSubmit={handleLoginSubmit} className="space-y-3.5 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
                 <div>

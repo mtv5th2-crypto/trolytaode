@@ -26,6 +26,7 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(() => authService.getSessionNotice());
 
   // Student exam code state
@@ -61,6 +62,24 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
       setErrorMessage(err.message || 'Tên đăng nhập hoặc mật khẩu không chính xác.');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setErrorMessage(null);
+    try {
+      setGoogleLoading(true);
+      const user = await authService.loginWithGoogle();
+      onLoginSuccess(user);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setErrorMessage('Bạn đã đóng cửa sổ đăng nhập Google. Vui lòng thử lại.');
+      } else {
+        setErrorMessage(err?.message || 'Đăng nhập bằng Google không thành công.');
+      }
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -265,6 +284,45 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess, onEnterStudentExa
                     <span className="leading-relaxed">{errorMessage}</span>
                   </div>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={googleLoading || isLoading}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-200 hover:border-sky-400 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2.5 disabled:opacity-50"
+                >
+                  <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                    />
+                  </svg>
+                  <span>
+                    {googleLoading
+                      ? 'Đang kết nối Google & đồng bộ tài khoản...'
+                      : 'Đăng nhập bằng Google (Khuyên dùng - Đồng bộ vĩnh viễn)'}
+                  </span>
+                </button>
+
+                <div className="relative flex items-center py-0.5">
+                  <div className="flex-grow border-t border-slate-200" />
+                  <span className="flex-shrink mx-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Hoặc tên đăng nhập &amp; mật khẩu
+                  </span>
+                  <div className="flex-grow border-t border-slate-200" />
+                </div>
 
                 <form onSubmit={handleLoginSubmit} className="space-y-3.5">
                   <div>

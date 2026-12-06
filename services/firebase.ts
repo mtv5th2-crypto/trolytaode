@@ -11,6 +11,7 @@ import {
   getFirestore,
   collection,
   doc,
+  getDoc,
   getDocFromServer,
   getDocs,
   setDoc,
@@ -167,6 +168,17 @@ export function isBootstrapAdminEmail(email?: string | null): boolean {
   return typeof email === 'string' && email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
 }
 
+export async function isFirebaseUserAdmin(fbUser: FirebaseUser | null = auth.currentUser): Promise<boolean> {
+  if (!fbUser || !fbUser.emailVerified) return false;
+  if (isBootstrapAdminEmail(fbUser.email)) return true;
+  try {
+    const snap = await getDoc(doc(db, 'admins', fbUser.uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
 export function getFirebaseCurrentUser(): FirebaseUser | null {
   return auth.currentUser;
 }
@@ -192,13 +204,42 @@ export async function signOutFirebase(): Promise<void> {
   }
 }
 
-export function cloudAccountToUser(acc: CloudTeacherAccount): User {
-  let createdAtIso = new Date().toISOString();
-  if (acc.createdAt && typeof (acc.createdAt as any).toDate === 'function') {
-    createdAtIso = (acc.createdAt as any).toDate().toISOString();
-  } else if (typeof acc.createdAt === 'string' && acc.createdAt) {
-    createdAtIso = acc.createdAt;
+function toIsoDateString(val: unknown): string {
+  if (val && typeof (val as any).toDate === 'function') {
+    return (val as any).toDate().toISOString();
   }
+  if (val && typeof (val as any).seconds === 'number') {
+    return new Date((val as any).seconds * 1000).toISOString();
+  }
+  if (typeof val === 'string' && val.trim()) {
+    return val.trim();
+  }
+  return new Date().toISOString();
+}
+
+export function serializeCloudAccountForServer(acc: CloudTeacherAccount): Record<string, unknown> {
+  return {
+    id: acc.id,
+    username: acc.username,
+    usernameLower: acc.usernameLower || acc.username.toLowerCase(),
+    passwordHash: acc.passwordHash || '',
+    fullName: acc.fullName,
+    email: acc.email || '',
+    emailLower: acc.emailLower || (acc.email || '').toLowerCase(),
+    role: acc.role,
+    subject: acc.subject || 'Tin học THPT (GDPT 2018)',
+    phone: acc.phone || '',
+    isActive: acc.isActive !== false,
+    isRoot: Boolean(acc.isRoot),
+    ownerUid: acc.ownerUid || '',
+    passwordLastChanged: acc.passwordLastChanged || '',
+    createdAt: toIsoDateString(acc.createdAt),
+    updatedAt: toIsoDateString(acc.updatedAt),
+  };
+}
+
+export function cloudAccountToUser(acc: CloudTeacherAccount): User {
+  const createdAtIso = toIsoDateString(acc.createdAt);
   return {
     id: acc.id,
     username: acc.username,
@@ -420,6 +461,76 @@ export async function updateCloudAccount(
       return;
     }
     handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+}
+
+/**
+ * Updates an existing Firestore account document, or creates it if it did not exist in Firestore yet
+ * (Admin only — e.g. promoting USR-ADMIN-01 or legacy accounts to Firestore on password/profile update).
+ */
+export async function upsertCloudAccount(
+  fallbackAccount: {
+    id: string;
+    username: string;
+    fullName: string;
+    email?: string;
+    role: UserRole;
+    subject?: string;
+    phone?: string;
+    isActive?: boolean;
+    isRoot?: boolean;
+    passwordLastChanged?: string;
+  },
+  updates: {
+    username?: string;
+    passwordHash?: string;
+    fullName?: string;
+    email?: string;
+    role?: UserRole;
+    subject?: string;
+    phone?: string;
+    isActive?: boolean;
+    passwordLastChanged?: string;
+  }
+): Promise<boolean> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !fbUser.emailVerified) return false;
+
+  const cleanId = sanitizeAccountId(fallbackAccount.id);
+  const docRef = doc(db, ACCOUNTS_COLLECTION, cleanId);
+  const docPath = `${ACCOUNTS_COLLECTION}/${cleanId}`;
+
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateCloudAccount(cleanId, updates);
+      return true;
+    }
+    const adminAllowed = await isFirebaseUserAdmin(fbUser);
+    if (!adminAllowed) return false;
+
+    await createCloudAccount({
+      id: cleanId,
+      username: updates.username ?? fallbackAccount.username,
+      passwordHash: updates.passwordHash ?? '',
+      fullName: updates.fullName ?? fallbackAccount.fullName,
+      email: updates.email ?? fallbackAccount.email ?? '',
+      role: updates.role ?? fallbackAccount.role,
+      subject: updates.subject ?? fallbackAccount.subject ?? 'Tin học THPT (GDPT 2018)',
+      phone: updates.phone ?? fallbackAccount.phone ?? '',
+      isActive: updates.isActive !== undefined ? updates.isActive : fallbackAccount.isActive !== false,
+      isRoot: Boolean(fallbackAccount.isRoot),
+      ownerUid:
+        fallbackAccount.email &&
+        fbUser.email &&
+        fallbackAccount.email.trim().toLowerCase() === fbUser.email.trim().toLowerCase()
+          ? fbUser.uid
+          : '',
+      passwordLastChanged: updates.passwordLastChanged ?? fallbackAccount.passwordLastChanged,
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, docPath);
   }
 }
 

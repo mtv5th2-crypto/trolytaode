@@ -3698,7 +3698,10 @@ YÊU CẦU BẮT BUỘC:
     );
 
     if (userIndex === -1) {
-      return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
+      return res.status(401).json({
+        error:
+          'Tên đăng nhập hoặc mật khẩu không chính xác. Nếu tài khoản của bạn đã gắn Email Google, hãy bấm "Đăng nhập bằng Google" để đồng bộ vĩnh viễn từ đám mây.',
+      });
     }
 
     const user = allUsers[userIndex];
@@ -4021,6 +4024,11 @@ YÊU CẦU BẮT BUỘC:
       }
 
       persistUsersToDisk(allUsers);
+      if (hydrated > 0) {
+        try {
+          broadcastEvent('users:updated', { action: 'cloud_hydrated', hydrated });
+        } catch (_) {}
+      }
       return res.json({
         success: true,
         hydrated,
@@ -4056,7 +4064,7 @@ YÊU CẦU BẮT BUỘC:
         });
       }
 
-      const { userId, oldPassword, newPassword, confirmPassword } = req.body || {};
+      const { userId, oldPassword, newPassword, confirmPassword, passwordHash } = req.body || {};
 
       if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length === 0) {
         return res.status(400).json({ error: 'Vui lòng nhập mật khẩu mới.' });
@@ -4115,7 +4123,13 @@ YÊU CẦU BẮT BUỘC:
       }
 
       const changedAt = new Date().toISOString();
-      targetUser.password = hashPassword(cleanNewPass);
+      const verifiedClientHash =
+        typeof passwordHash === 'string' &&
+        isSupportedPasswordHash(passwordHash) &&
+        verifyPassword(cleanNewPass, passwordHash)
+          ? passwordHash
+          : null;
+      targetUser.password = verifiedClientHash || hashPassword(cleanNewPass);
       targetUser.passwordLastChanged = changedAt;
       if (targetUser.id === 'USR-ADMIN-01' || targetUser.role === 'admin') {
         adminRuntimePasswordOverride = true;
@@ -4175,14 +4189,21 @@ YÊU CẦU BẮT BUỘC:
       return res.status(403).json({ error: 'Bạn không có quyền chỉnh sửa tài khoản này.' });
     }
 
-    const { fullName, email, subject, phone, isActive, password, role } = req.body || {};
+    const { fullName, email, subject, phone, isActive, password, passwordHash, role } = req.body || {};
     let passwordChanged = false;
     if (fullName) user.fullName = String(fullName).trim();
     if (email !== undefined) user.email = String(email).trim();
     if (subject !== undefined) user.subject = String(subject).trim();
     if (phone !== undefined) user.phone = String(phone).trim();
     if (isCallerAdmin && password && String(password).trim().length >= 3) {
-      user.password = hashPassword(String(password).trim());
+      const cleanPass = String(password).trim();
+      const verifiedHash =
+        typeof passwordHash === 'string' &&
+        isSupportedPasswordHash(passwordHash) &&
+        verifyPassword(cleanPass, passwordHash)
+          ? passwordHash
+          : null;
+      user.password = verifiedHash || hashPassword(cleanPass);
       user.passwordLastChanged = new Date().toISOString();
       if (user.id === 'USR-ADMIN-01' || user.role === 'admin') {
         adminRuntimePasswordOverride = true;

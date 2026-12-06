@@ -1,4 +1,22 @@
 import { User, UserRole } from '../types';
+import type { User as FirebaseUser } from 'firebase/auth';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  createCloudAccount,
+  deleteCloudAccount,
+  fetchAllCloudAccountsAsAdmin,
+  fetchMyCloudAccount,
+  getFirebaseCurrentUser,
+  hashPasswordClient,
+  isBootstrapAdminEmail,
+  isFirebaseUserAdmin,
+  serializeCloudAccountForServer,
+  signInWithGooglePopup,
+  signOutFirebase,
+  subscribeFirebaseAuth,
+  updateCloudAccount,
+  upsertCloudAccount,
+} from './firebase';
 
 const LEGACY_KEYS = [
   'tin_hoc_auth_current_user_session',
@@ -8,6 +26,16 @@ const LEGACY_KEYS = [
   'tin_hoc_persisted_users_v2',
   'tin_hoc_persisted_credentials_v2',
 ];
+
+export interface CloudSyncStatus {
+  connected: boolean;
+  isAdmin: boolean;
+  email: string | null;
+  cloudCount: number;
+  cloudAccountIds: string[];
+  lastSyncedAt: string | null;
+  syncing: boolean;
+}
 
 // Display-only fallback metadata (never contains passwords or grants auth)
 export const ROOT_ADMIN_USER: User = {
@@ -43,12 +71,22 @@ class AuthService {
   private cachedUsers: User[] = [];
   private sessionNotice: string | null = null;
   private listeners: ((user: User | null) => void)[] = [];
+  private cloudListeners: ((status: CloudSyncStatus) => void)[] = [];
   private verifyingSession = false;
   private passwordChangeInProgress = false;
   private lastSelfPasswordChangedAt: string | null = null;
+  private explicitLogout = false;
+  private cloudAccountIds = new Set<string>();
+  private lastCloudSyncAt: string | null = null;
+  private cloudSyncing = false;
+  private firebaseAdminConnected = false;
+  private firebaseEmail: string | null = null;
+  private firebaseListenerInitialized = false;
+  private lastAutoHydrateTimestamp = 0;
 
   constructor() {
     this.clearLegacyBrowserCaches();
+    this.initFirebaseAuthBridge();
   }
 
   /**
@@ -62,6 +100,293 @@ class AuthService {
         sessionStorage.removeItem(key);
       }
     } catch (_) {}
+  }
+
+  private initFirebaseAuthBridge(): void {
+    if (this.firebaseListenerInitialized || typeof window === 'undefined') return;
+    this.firebaseListenerInitialized = true;
+
+    subscribeFirebaseAuth(async (fbUser) => {
+      if (!fbUser || !fbUser.emailVerified) {
+        this.firebaseAdminConnected = false;
+        this.firebaseEmail = null;
+        this.cloudAccountIds.clear();
+        this.notifyCloud();
+        return;
+      }
+
+      this.firebaseEmail = fbUser.email || null;
+      const isAdminFb = await isFirebaseUserAdmin(fbUser);
+      this.firebaseAdminConnected = isAdminFb;
+      this.notifyCloud();
+
+      // Always hydrate all permanent cloud accounts into the running server whenever Admin's Google session is present
+      if (isAdminFb) {
+        try {
+          await this.hydrateAllCloudAccountsToServer(fbUser);
+        } catch (err) {
+          console.warn('Background cloud account hydration skipped:', err);
+        }
+      }
+
+      // If no app session yet (e.g., fresh tab or after overnight container restart) and user did not manually log out,
+      // seamlessly restore their app session from verified Google + Firestore!
+      if (!this.currentUser && !this.explicitLogout) {
+        try {
+          await this.completeFirebaseServerLogin(fbUser, isAdminFb);
+        } catch (err) {
+          console.warn('Auto restore from Google session skipped:', err);
+        }
+      }
+    });
+  }
+
+  public getCloudStatus(): CloudSyncStatus {
+    return {
+      connected: Boolean(this.firebaseEmail),
+      isAdmin: this.firebaseAdminConnected,
+      email: this.firebaseEmail,
+      cloudCount: this.cloudAccountIds.size,
+      cloudAccountIds: Array.from(this.cloudAccountIds),
+      lastSyncedAt: this.lastCloudSyncAt,
+      syncing: this.cloudSyncing,
+    };
+  }
+
+  public isAccountInCloud(accountId: string): boolean {
+    return this.cloudAccountIds.has(accountId);
+  }
+
+  public subscribeCloudStatus(listener: (status: CloudSyncStatus) => void): () => void {
+    this.cloudListeners.push(listener);
+    return () => {
+      this.cloudListeners = this.cloudListeners.filter((l) => l !== listener);
+    };
+  }
+
+  private notifyCloud(): void {
+    const snapshot = this.getCloudStatus();
+    for (const listener of this.cloudListeners) {
+      try {
+        listener(snapshot);
+      } catch (err) {
+        console.error('Error notifying cloud status listener:', err);
+      }
+    }
+  }
+
+  private async hydrateAllCloudAccountsToServer(fbUser: FirebaseUser): Promise<User[]> {
+    this.cloudSyncing = true;
+    this.notifyCloud();
+    try {
+      const cloudAccounts = await fetchAllCloudAccountsAsAdmin();
+      this.cloudAccountIds = new Set(cloudAccounts.map((a) => a.id));
+      const serialized = cloudAccounts.map(serializeCloudAccountForServer);
+      const idToken = await fbUser.getIdToken();
+
+      const res = await fetch('/api/users/hydrate-from-cloud', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          accounts: serialized,
+        }),
+      });
+
+      this.lastCloudSyncAt = new Date().toISOString();
+      this.lastAutoHydrateTimestamp = Date.now();
+
+      if (res.ok) {
+        const data = await res.json();
+        const serverList: User[] = Array.isArray(data?.users) ? data.users : [];
+        if (serverList.length > 0) {
+          this.cachedUsers = serverList;
+        }
+        return serverList;
+      }
+      return this.cachedUsers;
+    } finally {
+      this.cloudSyncing = false;
+      this.notifyCloud();
+    }
+  }
+
+  private async completeFirebaseServerLogin(fbUser: FirebaseUser, isAdminHint?: boolean): Promise<User> {
+    const idToken = await fbUser.getIdToken(true);
+    const isAdminFb = isAdminHint !== undefined ? isAdminHint : await isFirebaseUserAdmin(fbUser);
+
+    let cloudAccountForServer: Record<string, unknown> | null = null;
+
+    if (isAdminFb) {
+      const cloudAccounts = await fetchAllCloudAccountsAsAdmin();
+      this.cloudAccountIds = new Set(cloudAccounts.map((a) => a.id));
+      const serialized = cloudAccounts.map(serializeCloudAccountForServer);
+
+      // Hydrate ALL permanent cloud accounts onto the running server immediately
+      await fetch('/api/users/hydrate-from-cloud', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken, accounts: serialized }),
+      });
+
+      this.lastCloudSyncAt = new Date().toISOString();
+      this.lastAutoHydrateTimestamp = Date.now();
+
+      const matchedAdmin = cloudAccounts.find(
+        (a) =>
+          a.id === 'USR-ADMIN-01' ||
+          (fbUser.email && a.emailLower === fbUser.email.trim().toLowerCase())
+      );
+      if (matchedAdmin) {
+        cloudAccountForServer = serializeCloudAccountForServer(matchedAdmin);
+      }
+    } else {
+      const myCloud = await fetchMyCloudAccount(fbUser);
+      if (myCloud) {
+        this.cloudAccountIds.add(myCloud.id);
+        cloudAccountForServer = serializeCloudAccountForServer(myCloud);
+        this.lastCloudSyncAt = new Date().toISOString();
+      }
+    }
+
+    const res = await fetch('/api/auth/firebase-login', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idToken,
+        cloudAccount: cloudAccountForServer,
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(
+        data.error ||
+          'Tài khoản Google này chưa được Quản trị viên cấp quyền. Vui lòng liên hệ Quản trị viên.'
+      );
+    }
+
+    this.explicitLogout = false;
+    this.sessionNotice = null;
+    this.authToken = data.token || null;
+    this.currentUser = data.user;
+    this.firebaseEmail = fbUser.email || null;
+    this.firebaseAdminConnected = isAdminFb;
+    this.notify();
+    this.notifyCloud();
+    return data.user;
+  }
+
+  /**
+   * Primary persistent cloud login via Google (works across server restarts & days for both Admin and Teachers).
+   */
+  public async loginWithGoogle(): Promise<User> {
+    this.explicitLogout = false;
+    const fbUser = await signInWithGooglePopup();
+    if (!fbUser.emailVerified || !fbUser.email) {
+      throw new Error('Tài khoản Google chưa xác minh địa chỉ email.');
+    }
+    try {
+      return await this.completeFirebaseServerLogin(fbUser);
+    } catch (err) {
+      // Keep Firebase signed out if Google email is not authorized in this school system
+      await signOutFirebase();
+      this.firebaseEmail = null;
+      this.firebaseAdminConnected = false;
+      this.notifyCloud();
+      throw err;
+    }
+  }
+
+  /**
+   * Connects the Admin's Google account (MTV5TH2@gmail.com) while already logged in via username/password,
+   * immediately hydrating Firestore accounts and enabling permanent cloud writes.
+   */
+  public async connectGoogleAdminCloud(): Promise<{ email: string; cloudCount: number }> {
+    const fbUser = await signInWithGooglePopup();
+    if (!fbUser.emailVerified || !fbUser.email) {
+      await signOutFirebase();
+      throw new Error('Tài khoản Google chưa xác minh email.');
+    }
+    const adminAllowed = await isFirebaseUserAdmin(fbUser);
+    if (!adminAllowed) {
+      await signOutFirebase();
+      this.firebaseEmail = null;
+      this.firebaseAdminConnected = false;
+      this.notifyCloud();
+      throw new Error(
+        `Email "${fbUser.email}" không phải tài khoản Google Quản trị viên (${BOOTSTRAP_ADMIN_EMAIL}). Vui lòng chọn đúng tài khoản Quản trị để bật lưu trữ vĩnh viễn.`
+      );
+    }
+
+    this.firebaseEmail = fbUser.email;
+    this.firebaseAdminConnected = true;
+    await this.hydrateAllCloudAccountsToServer(fbUser);
+    this.notifyCloud();
+    return {
+      email: fbUser.email,
+      cloudCount: this.cloudAccountIds.size,
+    };
+  }
+
+  /**
+   * Manually syncs all Firestore accounts into the running server (Admin only).
+   */
+  public async syncCloudAccountsNow(): Promise<{ cloudCount: number; totalUsers: number }> {
+    const fbUser = getFirebaseCurrentUser();
+    if (!fbUser || !fbUser.emailVerified) {
+      throw new Error('Chưa kết nối tài khoản Google Quản trị viên.');
+    }
+    const adminAllowed = await isFirebaseUserAdmin(fbUser);
+    if (!adminAllowed) {
+      throw new Error('Tài khoản Google hiện tại không có quyền Quản trị viên đám mây.');
+    }
+    const list = await this.hydrateAllCloudAccountsToServer(fbUser);
+    return {
+      cloudCount: this.cloudAccountIds.size,
+      totalUsers: list.length,
+    };
+  }
+
+  /**
+   * Backs up an existing server account (created prior to cloud connection) permanently into Firestore.
+   */
+  public async backupAccountToCloud(targetUser: User, initialPassword = '123'): Promise<boolean> {
+    const fbUser = getFirebaseCurrentUser();
+    if (!fbUser || !fbUser.emailVerified) {
+      throw new Error('Vui lòng kết nối Google Quản trị viên trước khi sao lưu lên đám mây.');
+    }
+    const adminAllowed = await isFirebaseUserAdmin(fbUser);
+    if (!adminAllowed) {
+      throw new Error('Chỉ tài khoản Google Quản trị viên mới có quyền sao lưu tài khoản lên đám mây.');
+    }
+
+    const pwdHash = await hashPasswordClient(initialPassword.trim() || '123');
+    await upsertCloudAccount(
+      {
+        id: targetUser.id,
+        username: targetUser.username,
+        fullName: targetUser.fullName,
+        email: targetUser.email || '',
+        role: targetUser.role,
+        subject: targetUser.subject || 'Tin học THPT (GDPT 2018)',
+        phone: targetUser.phone || '',
+        isActive: targetUser.isActive !== false,
+        isRoot: Boolean(targetUser.isRoot),
+        passwordLastChanged: targetUser.passwordLastChanged || new Date().toISOString(),
+      },
+      {
+        passwordHash: pwdHash,
+      }
+    );
+
+    this.cloudAccountIds.add(targetUser.id);
+    this.lastCloudSyncAt = new Date().toISOString();
+    this.notifyCloud();
+    return true;
   }
 
   public getAuthToken(): string | null {
@@ -90,7 +415,7 @@ class AuthService {
   }
 
   /**
-   * Deprecated no-op: the server is the single authoritative source of truth for accounts & passwords.
+   * Deprecated no-op: the server + Firestore cloud directory are the authoritative sources of truth.
    */
   public async syncUsersToServer(): Promise<void> {
     return;
@@ -107,7 +432,7 @@ class AuthService {
   public subscribe(listener: (user: User | null) => void): () => void {
     this.listeners.push(listener);
     return () => {
-      this.listeners = this.listeners.filter(l => l !== listener);
+      this.listeners = this.listeners.filter((l) => l !== listener);
     };
   }
 
@@ -166,6 +491,14 @@ class AuthService {
     const cleanUsername = username.trim();
     const cleanPassword = password.trim();
 
+    // If Admin's Google session is already active in this browser, ensure cloud accounts are hydrated before password login
+    const fbUser = getFirebaseCurrentUser();
+    if (fbUser && fbUser.emailVerified && this.firebaseAdminConnected && Date.now() - this.lastAutoHydrateTimestamp > 15000) {
+      try {
+        await this.hydrateAllCloudAccountsToServer(fbUser);
+      } catch (_) {}
+    }
+
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       cache: 'no-store',
@@ -181,6 +514,7 @@ class AuthService {
       throw new Error(data.error || 'Tên đăng nhập hoặc mật khẩu không chính xác.');
     }
 
+    this.explicitLogout = false;
     this.sessionNotice = null;
     this.authToken = data.token || null;
     this.currentUser = data.user;
@@ -215,10 +549,22 @@ class AuthService {
       }
       if (res.status === 401 || res.status === 403) {
         let msg = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+        let code = '';
         try {
           const data = await res.json();
           if (data?.error) msg = data.error;
+          if (data?.code) code = data.code;
         } catch (_) {}
+
+        // If server restarted overnight (USER_NOT_FOUND) and Firebase Google session is still active, auto-heal!
+        const fbUser = getFirebaseCurrentUser();
+        if (code === 'USER_NOT_FOUND' && fbUser && fbUser.emailVerified) {
+          try {
+            const restored = await this.completeFirebaseServerLogin(fbUser);
+            return restored;
+          } catch (_) {}
+        }
+
         this.forceLogoutWithNotice(msg);
         return null;
       }
@@ -260,16 +606,39 @@ class AuthService {
   }
 
   public logout(): void {
+    this.explicitLogout = true;
     this.sessionNotice = null;
     this.currentUser = null;
     this.authToken = null;
     this.lastSelfPasswordChangedAt = null;
+    this.firebaseEmail = null;
+    this.firebaseAdminConnected = false;
+    this.cloudAccountIds.clear();
     this.clearLegacyBrowserCaches();
+    signOutFirebase().catch(() => {});
     this.notify();
+    this.notifyCloud();
   }
 
   public async getAllUsers(): Promise<User[]> {
     if (!this.authToken) return [];
+
+    // If Admin has Firebase Cloud connected, keep server hydrated with Firestore accounts
+    const fbUser = getFirebaseCurrentUser();
+    if (
+      this.currentUser?.role === 'admin' &&
+      fbUser &&
+      fbUser.emailVerified &&
+      this.firebaseAdminConnected &&
+      Date.now() - this.lastAutoHydrateTimestamp > 10000
+    ) {
+      try {
+        await this.hydrateAllCloudAccountsToServer(fbUser);
+      } catch (err) {
+        console.warn('Cloud hydrate before getAllUsers skipped:', err);
+      }
+    }
+
     const res = await fetch(`/api/users?_t=${Date.now()}`, {
       cache: 'no-store',
       headers: {
@@ -295,7 +664,9 @@ class AuthService {
     this.cachedUsers = list;
     if (this.currentUser && list.length > 0) {
       const freshCurrent = list.find(
-        u => u.id === this.currentUser?.id || u.username.toLowerCase() === this.currentUser?.username.toLowerCase()
+        (u) =>
+          u.id === this.currentUser?.id ||
+          u.username.toLowerCase() === this.currentUser?.username.toLowerCase()
       );
       if (freshCurrent) {
         this.currentUser = { ...this.currentUser, ...freshCurrent };
@@ -313,9 +684,39 @@ class AuthService {
     subject?: string;
     phone?: string;
     role?: UserRole;
-  }): Promise<User> {
+  }): Promise<User & { persistedToCloud?: boolean }> {
     if (this.currentUser?.role !== 'admin' || !this.authToken) {
       throw new Error('Chỉ Quản trị viên mới có quyền thêm tài khoản mới.');
+    }
+
+    const cleanRole: UserRole = userData.role === 'student' ? 'student' : 'teacher';
+    const prefix = cleanRole === 'student' ? 'USR-STD' : 'USR-TCH';
+    const stableId = `${prefix}-${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 90 + 10)}`;
+    const nowIso = new Date().toISOString();
+    const passwordHash = await hashPasswordClient(userData.password.trim());
+
+    let persistedToCloud = false;
+    const fbUser = getFirebaseCurrentUser();
+    if (fbUser && fbUser.emailVerified && (this.firebaseAdminConnected || (await isFirebaseUserAdmin(fbUser)))) {
+      this.firebaseAdminConnected = true;
+      // Write permanently to Firebase Firestore FIRST so the account survives every container restart
+      await createCloudAccount({
+        id: stableId,
+        username: userData.username.trim(),
+        passwordHash,
+        fullName: userData.fullName.trim(),
+        email: userData.email?.trim() || '',
+        role: cleanRole,
+        subject: userData.subject?.trim() || 'Tin học THPT (GDPT 2018)',
+        phone: userData.phone?.trim() || '',
+        isActive: true,
+        isRoot: false,
+        passwordLastChanged: nowIso,
+      });
+      persistedToCloud = true;
+      this.cloudAccountIds.add(stableId);
+      this.lastCloudSyncAt = nowIso;
+      this.notifyCloud();
     }
 
     const res = await fetch('/api/users', {
@@ -324,18 +725,30 @@ class AuthService {
         'Content-Type': 'application/json',
         ...this.getAuthHeaders(),
       },
-      body: JSON.stringify(userData),
+      body: JSON.stringify({
+        ...userData,
+        id: stableId,
+        passwordHash,
+      }),
     });
 
     const data = await res.json();
     if (!res.ok) {
+      // Roll back Firestore document if server rejected (e.g. duplicate username)
+      if (persistedToCloud) {
+        try {
+          await deleteCloudAccount(stableId);
+          this.cloudAccountIds.delete(stableId);
+          this.notifyCloud();
+        } catch (_) {}
+      }
       if (res.status === 401 && data?.code === 'PASSWORD_CHANGED') {
         this.forceLogoutWithNotice(data.error);
       }
       throw new Error(data.error || 'Thêm tài khoản thất bại.');
     }
 
-    return data;
+    return { ...data, persistedToCloud };
   }
 
   public async updateUser(
@@ -354,13 +767,21 @@ class AuthService {
       throw new Error('Vui lòng đăng nhập lại để cập nhật tài khoản.');
     }
 
+    let passwordHash: string | undefined;
+    if (updates.password && updates.password.trim().length >= 3) {
+      passwordHash = await hashPasswordClient(updates.password.trim());
+    }
+
     const res = await fetch(`/api/users/${id}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         ...this.getAuthHeaders(),
       },
-      body: JSON.stringify(updates),
+      body: JSON.stringify({
+        ...updates,
+        ...(passwordHash ? { passwordHash } : {}),
+      }),
     });
 
     const data = await res.json();
@@ -369,6 +790,51 @@ class AuthService {
         this.forceLogoutWithNotice(data.error);
       }
       throw new Error(data.error || 'Cập nhật tài khoản thất bại.');
+    }
+
+    // Mirror update permanently to Firebase Firestore if connected
+    const fbUser = getFirebaseCurrentUser();
+    if (fbUser && fbUser.emailVerified) {
+      try {
+        if (this.firebaseAdminConnected || isBootstrapAdminEmail(fbUser.email)) {
+          const saved = await upsertCloudAccount(
+            {
+              id: data.id || id,
+              username: data.username,
+              fullName: data.fullName,
+              email: data.email || '',
+              role: data.role,
+              subject: data.subject || 'Tin học THPT (GDPT 2018)',
+              phone: data.phone || '',
+              isActive: data.isActive !== false,
+              isRoot: Boolean(data.isRoot),
+              passwordLastChanged: data.passwordLastChanged || new Date().toISOString(),
+            },
+            {
+              fullName: updates.fullName,
+              email: updates.email,
+              subject: updates.subject,
+              phone: updates.phone,
+              isActive: updates.isActive,
+              role: updates.role,
+              ...(passwordHash ? { passwordHash, passwordLastChanged: data.passwordLastChanged } : {}),
+            }
+          );
+          if (saved) {
+            this.cloudAccountIds.add(data.id || id);
+            this.lastCloudSyncAt = new Date().toISOString();
+            this.notifyCloud();
+          }
+        } else {
+          await updateCloudAccount(data.id || id, {
+            fullName: updates.fullName,
+            subject: updates.subject,
+            phone: updates.phone,
+          });
+        }
+      } catch (cloudErr) {
+        console.warn('Could not mirror user update to Firestore:', cloudErr);
+      }
     }
 
     if (data.token && this.currentUser && this.currentUser.id === id) {
@@ -408,6 +874,18 @@ class AuthService {
       throw new Error(data.error || 'Xoá tài khoản thất bại.');
     }
 
+    // Delete permanently from Firebase Firestore so deleted accounts do not return on next restart
+    const fbUser = getFirebaseCurrentUser();
+    if (fbUser && fbUser.emailVerified && (this.firebaseAdminConnected || isBootstrapAdminEmail(fbUser.email))) {
+      try {
+        await deleteCloudAccount(id);
+        this.cloudAccountIds.delete(id);
+        this.notifyCloud();
+      } catch (cloudErr) {
+        console.warn('Could not delete account from Firestore:', cloudErr);
+      }
+    }
+
     return true;
   }
 
@@ -423,12 +901,16 @@ class AuthService {
     }
 
     const targetUserId = params.userId || current.id;
-    const isSelf = targetUserId === current.id || (targetUserId.toLowerCase() === 'admin' && current.role === 'admin');
+    const isSelf =
+      targetUserId === current.id ||
+      (targetUserId.toLowerCase() === 'admin' && current.role === 'admin');
     if (isSelf) {
       this.passwordChangeInProgress = true;
     }
 
     try {
+      const passwordHash = await hashPasswordClient(params.newPassword.trim());
+
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
         cache: 'no-store',
@@ -441,6 +923,7 @@ class AuthService {
           oldPassword: params.oldPassword,
           newPassword: params.newPassword,
           confirmPassword: params.confirmPassword,
+          passwordHash,
         }),
       });
 
@@ -450,6 +933,45 @@ class AuthService {
           this.forceLogoutWithNotice(data.error);
         }
         throw new Error(data.error || 'Đổi mật khẩu thất bại.');
+      }
+
+      // Mirror new password hash permanently to Firebase Firestore so it persists across restarts
+      const fbUser = getFirebaseCurrentUser();
+      if (fbUser && fbUser.emailVerified && data.user) {
+        try {
+          if (this.firebaseAdminConnected || isBootstrapAdminEmail(fbUser.email)) {
+            const saved = await upsertCloudAccount(
+              {
+                id: data.user.id,
+                username: data.user.username,
+                fullName: data.user.fullName,
+                email: data.user.email || '',
+                role: data.user.role,
+                subject: data.user.subject || 'Tin học THPT (GDPT 2018)',
+                phone: data.user.phone || '',
+                isActive: data.user.isActive !== false,
+                isRoot: Boolean(data.user.isRoot),
+                passwordLastChanged: data.user.passwordLastChanged || new Date().toISOString(),
+              },
+              {
+                passwordHash,
+                passwordLastChanged: data.user.passwordLastChanged || new Date().toISOString(),
+              }
+            );
+            if (saved) {
+              this.cloudAccountIds.add(data.user.id);
+              this.lastCloudSyncAt = new Date().toISOString();
+              this.notifyCloud();
+            }
+          } else {
+            await updateCloudAccount(data.user.id, {
+              passwordHash,
+              passwordLastChanged: data.user.passwordLastChanged || new Date().toISOString(),
+            });
+          }
+        } catch (cloudErr) {
+          console.warn('Could not sync changed password to Firestore:', cloudErr);
+        }
       }
 
       // If current user changed their own password, immediately adopt the fresh signed token & version
@@ -465,11 +987,15 @@ class AuthService {
           ...data.user,
         };
         if (this.cachedUsers.length > 0) {
-          this.cachedUsers = this.cachedUsers.map(u => (u.id === data.user.id ? { ...u, ...data.user } : u));
+          this.cachedUsers = this.cachedUsers.map((u) =>
+            u.id === data.user.id ? { ...u, ...data.user } : u
+          );
         }
         this.notify();
       } else if (data.user && this.cachedUsers.length > 0) {
-        this.cachedUsers = this.cachedUsers.map(u => (u.id === data.user.id ? { ...u, ...data.user } : u));
+        this.cachedUsers = this.cachedUsers.map((u) =>
+          u.id === data.user.id ? { ...u, ...data.user } : u
+        );
       }
 
       return data;
