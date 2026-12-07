@@ -7,7 +7,7 @@ import { generateDocx } from './utils/docxGenerator';
 import { examApi } from './services/examApi';
 import { authService } from './services/authService';
 import { idbSaveActiveDraft, idbLoadActiveDraft } from './services/examStorageDb';
-import Header from './components/Header';
+import Header, { CreationMode } from './components/Header';
 import TestGeneratorForm from './components/TestGeneratorForm';
 import { ManualExamUpload } from './components/ManualExamUpload';
 import TnThptStudio from './components/TnThptStudio';
@@ -23,8 +23,9 @@ import { LoginScreen } from './components/LoginScreen';
 import { LessonPlanStudio } from './components/LessonPlanStudio';
 import { EducationalPlanStudio } from './components/EducationalPlanStudio';
 import { TestPlanStudio } from './components/TestPlanStudio';
+import { StemLessonStudio } from './components/StemLessonStudio';
 import { StudentPracticeStudio } from './components/StudentPracticeStudio';
-import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, CalendarRange, ClipboardCheck, X } from 'lucide-react';
+import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, CalendarRange, ClipboardCheck, FolderKanban, FlaskConical, X } from 'lucide-react';
 
 const App: React.FC = () => {
   const [test, setTest] = useState<Test | null>(null);
@@ -32,7 +33,20 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>([]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [creationMode, setCreationMode] = useState<'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'test_plan' | 'student_practice'>('ai');
+  const [creationMode, setCreationMode] = useState<CreationMode>('ai');
+  const [lastPlanningMode, setLastPlanningMode] = useState<'lesson_plan' | 'educational_plan' | 'test_plan'>('lesson_plan');
+
+  const isPlanningMode =
+    creationMode === 'lesson_plan' ||
+    creationMode === 'educational_plan' ||
+    creationMode === 'test_plan';
+
+  const handleSelectCreationMode = useCallback((mode: CreationMode) => {
+    setCreationMode(mode);
+    if (mode === 'lesson_plan' || mode === 'educational_plan' || mode === 'test_plan') {
+      setLastPlanningMode(mode);
+    }
+  }, []);
 
   // Online Exam & Dashboard states
   const [currentView, setCurrentView] = useState<'generator' | 'admin' | 'student'>('generator');
@@ -695,7 +709,8 @@ const App: React.FC = () => {
         onEnterExamCode={handleEnterExamCode}
         totalSubmissions={totalSubmissionsCount}
         creationMode={creationMode}
-        onSelectCreationMode={setCreationMode}
+        onSelectCreationMode={handleSelectCreationMode}
+        lastPlanningMode={lastPlanningMode}
         currentUser={currentUser}
         onOpenUserManagement={handleOpenUserManagement}
         onOpenChangePassword={() => setShowChangePasswordModal(true)}
@@ -706,305 +721,177 @@ const App: React.FC = () => {
         {/* If logged in as a Student account, strictly show only StudentPracticeStudio under "Soạn đề" without any other tabs */}
         {isStudentAccount ? (
           <StudentPracticeStudio currentUser={currentUser} />
-        ) : creationMode === 'shuffle' ? (
+        ) : creationMode === 'shuffle' || isPlanningMode || creationMode === 'stem' ? (
           <div className="space-y-6">
-            {/* Top Switcher Tabs for Quick Navigation */}
+            {/* Unified Top Switcher Tabs for Quick Navigation */}
             <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-4xl mx-auto print:hidden">
               <button
                 type="button"
-                onClick={() => setCreationMode('tn_thpt')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                onClick={() => handleSelectCreationMode('tn_thpt')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50 whitespace-nowrap"
               >
-                <GraduationCap className="w-3.5 h-3.5 text-amber-600" />
+                <GraduationCap className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span>TN THPT</span>
               </button>
               <button
                 type="button"
-                onClick={() => setCreationMode('ai')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                onClick={() => handleSelectCreationMode('ai')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50 whitespace-nowrap"
               >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                 <span>Tự động (AI)</span>
               </button>
               <button
                 type="button"
-                onClick={() => setCreationMode('manual')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                onClick={() => handleSelectCreationMode('manual')}
+                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50 whitespace-nowrap"
               >
-                <UploadCloud className="w-3.5 h-3.5 text-sky-600" />
+                <UploadCloud className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                 <span>Thủ công (Tải file)</span>
               </button>
               <button
                 type="button"
-                onClick={() => setCreationMode('shuffle')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all bg-white text-purple-700 shadow-sm"
+                onClick={() => handleSelectCreationMode('shuffle')}
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                  creationMode === 'shuffle'
+                    ? 'bg-white text-purple-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
               >
-                <Shuffle className="w-3.5 h-3.5 text-purple-600" />
+                <Shuffle className="w-3.5 h-3.5 text-purple-600 shrink-0" />
                 <span>Trộn đề</span>
               </button>
               <button
                 type="button"
-                onClick={() => setCreationMode('lesson_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                onClick={() => handleSelectCreationMode(isPlanningMode ? creationMode : lastPlanningMode)}
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                  isPlanningMode
+                    ? 'bg-white text-teal-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
               >
-                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                <span>Kế hoạch bài dạy</span>
+                <FolderKanban className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                <span>Kế hoạch</span>
               </button>
               <button
                 type="button"
-                onClick={() => setCreationMode('educational_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
+                onClick={() => handleSelectCreationMode('stem')}
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                  creationMode === 'stem'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
               >
-                <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Kế hoạch GD</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('test_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
-                <span>Nội dung ôn tập</span>
+                <FlaskConical className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>STEM</span>
               </button>
             </div>
 
-            <ExamShuffleManager
-              test={test}
-              onSelectTest={(nextTest) => {
-                if (!test || nextTest.title !== test.title) {
-                  setTest(nextTest);
-                  autoSaveNewTest(nextTest);
-                } else {
-                  handleUpdateTest(nextTest);
-                }
-              }}
-              onBackToGenerator={() => setCreationMode('ai')}
-              onGoToManualUpload={() => setCreationMode('manual')}
-              onPublishExam={handlePublishForOnlineTest}
-              onSaveExam={handleSaveExam}
-              isSavingExam={isSavingExam}
-            />
-          </div>
-        ) : creationMode === 'lesson_plan' ? (
-          <div className="space-y-6">
-            {/* Top Switcher Tabs for Quick Navigation */}
-            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-4xl mx-auto print:hidden">
-              <button
-                type="button"
-                onClick={() => setCreationMode('tn_thpt')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <GraduationCap className="w-3.5 h-3.5 text-amber-600" />
-                <span>TN THPT</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('ai')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Tự động (AI)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('manual')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <UploadCloud className="w-3.5 h-3.5 text-sky-600" />
-                <span>Thủ công (Tải file)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('shuffle')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <Shuffle className="w-3.5 h-3.5 text-purple-600" />
-                <span>Trộn đề</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('lesson_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all bg-white text-teal-700 shadow-sm"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                <span>Kế hoạch bài dạy</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('educational_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Kế hoạch GD</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('test_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
-                <span>Nội dung ôn tập</span>
-              </button>
-            </div>
+            {/* Sub-tabs inside consolidated "Kế hoạch" workspace */}
+            {isPlanningMode && (
+              <div className="bg-white border border-slate-200 p-1.5 rounded-2xl flex flex-wrap items-center gap-1.5 max-w-3xl mx-auto shadow-xs print:hidden">
+                <button
+                  type="button"
+                  onClick={() => handleSelectCreationMode('lesson_plan')}
+                  className={`flex-1 py-2.5 px-3.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                    creationMode === 'lesson_plan'
+                      ? 'bg-teal-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <BookOpen className={`w-4 h-4 shrink-0 ${creationMode === 'lesson_plan' ? 'text-white' : 'text-teal-600'}`} />
+                  <span>Kế hoạch bài dạy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCreationMode('educational_plan')}
+                  className={`flex-1 py-2.5 px-3.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                    creationMode === 'educational_plan'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <CalendarRange className={`w-4 h-4 shrink-0 ${creationMode === 'educational_plan' ? 'text-white' : 'text-emerald-600'}`} />
+                  <span>Kế hoạch GD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCreationMode('test_plan')}
+                  className={`flex-1 py-2.5 px-3.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                    creationMode === 'test_plan'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <ClipboardCheck className={`w-4 h-4 shrink-0 ${creationMode === 'test_plan' ? 'text-white' : 'text-blue-600'}`} />
+                  <span>Nội dung ôn tập</span>
+                </button>
+              </div>
+            )}
 
-            <LessonPlanStudio
-              currentUser={currentUser}
-              onCreateTestFromLesson={(grade, topic, lessonTitle) => {
-                setContentBlocks([
-                  {
-                    id: Date.now().toString(),
-                    grade,
-                    topic,
-                    chapter: lessonTitle,
-                    numMultipleChoice: { knowledge: 6, comprehension: 4, application: 2 },
-                    numTrueFalse: 2,
-                    numEssay: { knowledge: 0, comprehension: 1, application: 1 },
-                  },
-                ]);
-                setCreationMode('ai');
-              }}
-            />
-          </div>
-        ) : creationMode === 'educational_plan' ? (
-          <div className="space-y-6">
-            {/* Top Switcher Tabs for Quick Navigation */}
-            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-4xl mx-auto print:hidden">
-              <button
-                type="button"
-                onClick={() => setCreationMode('tn_thpt')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <GraduationCap className="w-3.5 h-3.5 text-amber-600" />
-                <span>TN THPT</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('ai')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Tự động (AI)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('manual')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <UploadCloud className="w-3.5 h-3.5 text-sky-600" />
-                <span>Thủ công (Tải file)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('shuffle')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <Shuffle className="w-3.5 h-3.5 text-purple-600" />
-                <span>Trộn đề</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('lesson_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                <span>Kế hoạch bài dạy</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('educational_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all bg-white text-emerald-700 shadow-sm"
-              >
-                <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Kế hoạch GD</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('test_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
-                <span>Nội dung ôn tập</span>
-              </button>
-            </div>
+            {creationMode === 'shuffle' && (
+              <ExamShuffleManager
+                test={test}
+                onSelectTest={(nextTest) => {
+                  if (!test || nextTest.title !== test.title) {
+                    setTest(nextTest);
+                    autoSaveNewTest(nextTest);
+                  } else {
+                    handleUpdateTest(nextTest);
+                  }
+                }}
+                onBackToGenerator={() => handleSelectCreationMode('ai')}
+                onGoToManualUpload={() => handleSelectCreationMode('manual')}
+                onPublishExam={handlePublishForOnlineTest}
+                onSaveExam={handleSaveExam}
+                isSavingExam={isSavingExam}
+              />
+            )}
 
-            <EducationalPlanStudio
-              currentUser={currentUser}
-              onOpenLessonPlanFromRow={() => {
-                setCreationMode('lesson_plan');
-              }}
-            />
-          </div>
-        ) : creationMode === 'test_plan' ? (
-          <div className="space-y-6">
-            {/* Top Switcher Tabs for Quick Navigation */}
-            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-4xl mx-auto print:hidden">
-              <button
-                type="button"
-                onClick={() => setCreationMode('tn_thpt')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <GraduationCap className="w-3.5 h-3.5 text-amber-600" />
-                <span>TN THPT</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('ai')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Tự động (AI)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('manual')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <UploadCloud className="w-3.5 h-3.5 text-sky-600" />
-                <span>Thủ công (Tải file)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('shuffle')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <Shuffle className="w-3.5 h-3.5 text-purple-600" />
-                <span>Trộn đề</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('lesson_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                <span>Kế hoạch bài dạy</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('educational_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50"
-              >
-                <CalendarRange className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Kế hoạch GD</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreationMode('test_plan')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all bg-white text-blue-700 shadow-sm"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
-                <span>Nội dung ôn tập</span>
-              </button>
-            </div>
+            {creationMode === 'lesson_plan' && (
+              <LessonPlanStudio
+                currentUser={currentUser}
+                onCreateTestFromLesson={(grade, topic, lessonTitle) => {
+                  setContentBlocks([
+                    {
+                      id: Date.now().toString(),
+                      grade,
+                      topic,
+                      chapter: lessonTitle,
+                      numMultipleChoice: { knowledge: 6, comprehension: 4, application: 2 },
+                      numTrueFalse: 2,
+                      numEssay: { knowledge: 0, comprehension: 1, application: 1 },
+                    },
+                  ]);
+                  handleSelectCreationMode('ai');
+                }}
+              />
+            )}
 
-            <TestPlanStudio
-              currentUser={currentUser}
-              onUseGeneratedTestAsExam={(generatedTest) => {
-                setTest(generatedTest);
-                setError(null);
-                autoSaveNewTest(generatedTest);
-                setCreationMode('ai');
-              }}
-            />
+            {creationMode === 'educational_plan' && (
+              <EducationalPlanStudio
+                currentUser={currentUser}
+                onOpenLessonPlanFromRow={() => {
+                  handleSelectCreationMode('lesson_plan');
+                }}
+              />
+            )}
+
+            {creationMode === 'test_plan' && (
+              <TestPlanStudio
+                currentUser={currentUser}
+                onUseGeneratedTestAsExam={(generatedTest) => {
+                  setTest(generatedTest);
+                  setError(null);
+                  autoSaveNewTest(generatedTest);
+                  handleSelectCreationMode('ai');
+                }}
+              />
+            )}
+
+            {creationMode === 'stem' && (
+              <StemLessonStudio currentUser={currentUser} />
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -1013,7 +900,7 @@ const App: React.FC = () => {
               <div className="bg-slate-200/80 p-1.5 rounded-2xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1 shadow-inner border border-slate-300/60">
                 <button
                   type="button"
-                  onClick={() => setCreationMode('tn_thpt')}
+                  onClick={() => handleSelectCreationMode('tn_thpt')}
                   className={`py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                     creationMode === 'tn_thpt'
                       ? 'bg-white text-amber-700 shadow-sm'
@@ -1025,7 +912,7 @@ const App: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCreationMode('ai')}
+                  onClick={() => handleSelectCreationMode('ai')}
                   className={`py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                     creationMode === 'ai'
                       ? 'bg-white text-indigo-700 shadow-sm'
@@ -1037,7 +924,7 @@ const App: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCreationMode('manual')}
+                  onClick={() => handleSelectCreationMode('manual')}
                   className={`py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                     creationMode === 'manual'
                       ? 'bg-white text-indigo-700 shadow-sm'
@@ -1049,7 +936,7 @@ const App: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCreationMode('shuffle')}
+                  onClick={() => handleSelectCreationMode('shuffle')}
                   className={`py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                     creationMode === 'shuffle'
                       ? 'bg-white text-purple-700 shadow-sm'
@@ -1061,27 +948,19 @@ const App: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCreationMode('lesson_plan')}
+                  onClick={() => handleSelectCreationMode(lastPlanningMode)}
                   className="py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-teal-800 bg-teal-50/80 hover:bg-white border border-teal-200/80"
                 >
-                  <BookOpen className="w-4 h-4 text-teal-600" />
-                  <span>Kế hoạch bài dạy</span>
+                  <FolderKanban className="w-4 h-4 text-teal-600" />
+                  <span>Kế hoạch</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCreationMode('educational_plan')}
-                  className="py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-emerald-800 bg-emerald-50/80 hover:bg-white border border-emerald-200/80"
+                  onClick={() => handleSelectCreationMode('stem')}
+                  className="py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-indigo-800 bg-indigo-50/80 hover:bg-white border border-indigo-200/80"
                 >
-                  <CalendarRange className="w-4 h-4 text-emerald-600" />
-                  <span>Kế hoạch GD (PL3 5512)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreationMode('test_plan')}
-                  className="col-span-2 sm:col-span-3 lg:col-span-2 py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-blue-800 bg-blue-50/90 hover:bg-white border border-blue-200/80"
-                >
-                  <ClipboardCheck className="w-4 h-4 text-blue-600" />
-                  <span>Nội dung ôn tập (Giữa kì / Cuối kì & Đề cương cốt lõi)</span>
+                  <FlaskConical className="w-4 h-4 text-indigo-600" />
+                  <span>STEM</span>
                 </button>
               </div>
 

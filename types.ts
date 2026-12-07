@@ -335,4 +335,138 @@ export interface LessonPlanGenerationOptions {
   mimeType?: string;
 }
 
+export interface StemIntegrationPillars {
+  science: string;
+  technology: string;
+  engineering: string;
+  mathematics: string;
+}
+
+export interface StemStep9Item {
+  stepNumber: number;
+  stepName: string;
+  durationMinutes: number;
+  objective: string;
+  teacherActivity: string;
+  studentActivity: string;
+  expectedProduct: string;
+}
+
+export interface StemMaterialCostItem {
+  name: string;
+  unit: string;
+  unitPrice: number;
+  quantity: number;
+  totalPrice: number;
+}
+
+export interface StemProductIllustration {
+  id: string;
+  title: string;
+  caption: string;
+  viewType: 'prototype_photo' | 'technical_diagram' | 'uploaded_photo';
+  imageUrl: string;
+  materialsCallouts?: string[];
+}
+
+export interface StemPresentationSection {
+  label: string;
+  title: string;
+  prompt: string;
+}
+
+export interface StemStudentWorksheet {
+  step1Problem: {
+    problemStatement: string;
+    backgroundQuestions: string[];
+    providedMaterials: string[];
+  };
+  step2Ideas: {
+    instruction: string;
+    guidingPrompts: string[];
+  };
+  step3Plan: {
+    sketchInstruction: string;
+    requiredMaterialsHint: string[];
+    teamRoles: string[];
+  };
+  step4Create: {
+    buildSteps: string[];
+    safetyNotes: string[];
+  };
+  step5Test: {
+    testQuestions: string[];
+    goodBadHint: string;
+  };
+  step6Improve: {
+    guidingQuestions: string[];
+  };
+  step7Share: {
+    estimatedCosts: StemMaterialCostItem[];
+    presentationOutline: StemPresentationSection[];
+    peerEvaluationCriteria: string[];
+  };
+}
+
+export interface StemAssessmentRubricItem {
+  criteria: string;
+  maxScore: number;
+  excellent: string;
+  good: string;
+  pass: string;
+  needImprovement: string;
+}
+
+export interface StemLessonPlan {
+  id: string;
+  schoolName: string;
+  departmentName: string;
+  teacherName: string;
+  subject: string;
+  grade: string;
+  lessonTitle: string;
+  stemTheme: string;
+  productName: string;
+  periods: number;
+  createdAt: string;
+  createdBy?: string;
+  requirementsMet: {
+    stemIntegration: StemIntegrationPillars;
+    practicalValue: string;
+    creativeThinking: string;
+    realWorldApplication: string;
+  };
+  objectives: {
+    knowledge: string[];
+    stemCompetencies: string[];
+    qualities: string[];
+  };
+  productCriteria: string[];
+  designNotes: {
+    problemSelection: string;
+    detailedPlanNote: string;
+    materialsPrep: string[];
+    positiveEnvironment: string;
+  };
+  steps9: StemStep9Item[];
+  assessmentRubric: StemAssessmentRubricItem[];
+  studentWorksheet: StemStudentWorksheet;
+  illustrations: StemProductIllustration[];
+  productBlueprintDescription?: string;
+}
+
+export interface StemGenerationOptions {
+  schoolName?: string;
+  departmentName?: string;
+  teacherName?: string;
+  subject: string;
+  grade: string;
+  stemTheme: string;
+  lessonTitle: string;
+  productName: string;
+  periods: number;
+  additionalInstructions?: string;
+  presetCategory?: 'handmade_geometry' | 'iot_watering' | 'lan_network' | 'solar_house' | 'custom';
+}
+
 

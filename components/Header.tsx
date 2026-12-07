@@ -1,15 +1,27 @@
 import React, { useState } from 'react';
-import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, UserCheck, ShieldCheck, LogOut, UserPlus, Users, GraduationCap, BookOpen, CalendarRange, ClipboardCheck } from 'lucide-react';
+import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, LogOut, UserPlus, Users, GraduationCap, FolderKanban, FlaskConical } from 'lucide-react';
 import { User } from '../types';
 import { authService } from '../services/authService';
+
+export type CreationMode =
+  | 'tn_thpt'
+  | 'ai'
+  | 'manual'
+  | 'shuffle'
+  | 'lesson_plan'
+  | 'educational_plan'
+  | 'test_plan'
+  | 'stem'
+  | 'student_practice';
 
 interface Props {
   currentView: 'generator' | 'admin' | 'student';
   onSelectView: (view: 'generator' | 'admin') => void;
   onEnterExamCode?: (code: string) => void;
   totalSubmissions?: number;
-  creationMode?: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'test_plan' | 'student_practice';
-  onSelectCreationMode?: (mode: 'tn_thpt' | 'ai' | 'manual' | 'shuffle' | 'lesson_plan' | 'educational_plan' | 'test_plan' | 'student_practice') => void;
+  creationMode?: CreationMode;
+  onSelectCreationMode?: (mode: CreationMode) => void;
+  lastPlanningMode?: 'lesson_plan' | 'educational_plan' | 'test_plan';
   currentUser?: User | null;
   onOpenUserManagement?: (tab?: 'create_teacher' | 'teachers_list' | 'profile' | 'login') => void;
   onOpenChangePassword?: () => void;
@@ -23,6 +35,7 @@ const Header: React.FC<Props> = ({
   totalSubmissions,
   creationMode = 'ai',
   onSelectCreationMode,
+  lastPlanningMode = 'lesson_plan',
   currentUser,
   onOpenUserManagement,
   onOpenChangePassword,
@@ -31,6 +44,10 @@ const Header: React.FC<Props> = ({
   const [showCodeModal, setShowCodeModal] = useState(false);
   const [inputCode, setInputCode] = useState('');
   const isStudentAccount = authService.isStudent(currentUser);
+  const isPlanningMode =
+    creationMode === 'lesson_plan' ||
+    creationMode === 'educational_plan' ||
+    creationMode === 'test_plan';
 
   const handleSubmitCode = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,6 +87,7 @@ const Header: React.FC<Props> = ({
         creationMode === 'lesson_plan' ||
         creationMode === 'educational_plan' ||
         creationMode === 'test_plan' ||
+        creationMode === 'stem' ||
         creationMode === 'student_practice')
     ) {
       onSelectCreationMode('ai');
@@ -85,26 +103,18 @@ const Header: React.FC<Props> = ({
     onSelectView('generator');
   };
 
-  const handleOpenLessonPlan = () => {
+  const handleOpenPlanning = () => {
     if (isStudentAccount) return;
     if (onSelectCreationMode) {
-      onSelectCreationMode('lesson_plan');
+      onSelectCreationMode(isPlanningMode ? creationMode : lastPlanningMode);
     }
     onSelectView('generator');
   };
 
-  const handleOpenEducationalPlan = () => {
+  const handleOpenStem = () => {
     if (isStudentAccount) return;
     if (onSelectCreationMode) {
-      onSelectCreationMode('educational_plan');
-    }
-    onSelectView('generator');
-  };
-
-  const handleOpenTestPlan = () => {
-    if (isStudentAccount) return;
-    if (onSelectCreationMode) {
-      onSelectCreationMode('test_plan');
+      onSelectCreationMode('stem');
     }
     onSelectView('generator');
   };
@@ -194,9 +204,8 @@ const Header: React.FC<Props> = ({
                     currentView === 'generator' &&
                     creationMode !== 'shuffle' &&
                     creationMode !== 'tn_thpt' &&
-                    creationMode !== 'lesson_plan' &&
-                    creationMode !== 'educational_plan' &&
-                    creationMode !== 'test_plan' &&
+                    !isPlanningMode &&
+                    creationMode !== 'stem' &&
                     creationMode !== 'student_practice'
                       ? 'bg-white text-sky-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -218,42 +227,29 @@ const Header: React.FC<Props> = ({
                 </button>
 
                 <button
-                  onClick={handleOpenLessonPlan}
+                  onClick={handleOpenPlanning}
                   className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    currentView === 'generator' && creationMode === 'lesson_plan'
+                    currentView === 'generator' && isPlanningMode
                       ? 'bg-white text-teal-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
-                  title="Soạn Kế hoạch bài dạy Tin học 10, 11, 12 theo mẫu Công văn 5512, tích hợp Năng lực số CV 3456, AI CV 2422 và An toàn mạng"
+                  title="Kế hoạch bài dạy, Kế hoạch giáo dục và Nội dung ôn tập"
                 >
-                  <BookOpen className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-                  <span>Kế hoạch bài dạy</span>
+                  <FolderKanban className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                  <span>Kế hoạch</span>
                 </button>
 
                 <button
-                  onClick={handleOpenEducationalPlan}
+                  onClick={handleOpenStem}
                   className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    currentView === 'generator' && creationMode === 'educational_plan'
-                      ? 'bg-white text-emerald-700 shadow-xs'
+                    currentView === 'generator' && creationMode === 'stem'
+                      ? 'bg-white text-indigo-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
-                  title="Kế hoạch giáo dục của giáo viên (Phụ lục 3 CV 5512) tích hợp NLS CV 3456, AI CV 2422 và An toàn mạng toàn diện"
+                  title="Soạn bài dạy STEM theo 9 bước, Phiếu học tập Thiết kế Kỹ thuật và hình ảnh sản phẩm minh họa"
                 >
-                  <CalendarRange className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  <span>Kế hoạch GD</span>
-                </button>
-
-                <button
-                  onClick={handleOpenTestPlan}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    currentView === 'generator' && creationMode === 'test_plan'
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Nội dung ôn tập cốt lõi định kì (Giữa kì 1, Cuối kì 1, Giữa kì 2, Cuối kì 2) kèm câu hỏi tuỳ chọn"
-                >
-                  <ClipboardCheck className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                  <span>Nội dung ôn tập</span>
+                  <FlaskConical className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                  <span>STEM</span>
                 </button>
 
                 <button

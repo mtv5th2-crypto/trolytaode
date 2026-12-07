@@ -18,13 +18,17 @@ import type {
   User,
   UserRole,
   LessonPlan5512,
-  LessonPlanGenerationOptions
+  LessonPlanGenerationOptions,
+  StemLessonPlan,
+  StemGenerationOptions,
+  StemProductIllustration
 } from './types.ts';
 import { 
   getLessonTextbookReference, 
   randomizeTestAnswers,
   findTextbookReferenceForQuestion 
 } from './data/textbookData.ts';
+import { CURRICULUM_DATA } from './constants.ts';
 import { 
   createStudentShuffledTest, 
   gradeStudentShuffledSubmission, 
@@ -59,6 +63,8 @@ const USERS_BACKUP_FILE = path.join(DATA_DIR, 'users.backup.json');
 const SEED_USERS_FILE = path.join(DATA_DIR, 'seedUsers.json');
 const LESSON_PLANS_FILE = path.join(DATA_DIR, 'lesson_plans.json');
 const LESSON_PLANS_BACKUP_FILE = path.join(DATA_DIR, 'lesson_plans.backup.json');
+const STEM_LESSONS_FILE = path.join(DATA_DIR, 'stem_lessons.json');
+const STEM_LESSONS_BACKUP_FILE = path.join(DATA_DIR, 'stem_lessons.backup.json');
 const DEFAULT_SHARED_APP_URL = 'https://ais-pre-xa4x2tyqdc6gyzgrlf5yht-632314829270.asia-southeast1.run.app';
 
 // ==========================================
@@ -596,6 +602,150 @@ function getSyncedLessonPlans(): LessonPlan5512[] {
     saveJsonFile(LESSON_PLANS_BACKUP_FILE, lessonPlans);
   }
   return lessonPlans;
+}
+
+let stemLessons: StemLessonPlan[] = [];
+const deletedStemLessonIds = new Set<string>();
+
+function persistStemLessonsToDisk(list: StemLessonPlan[]): void {
+  stemLessons = [...list].sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  saveJsonFile(STEM_LESSONS_FILE, stemLessons);
+  saveJsonFile(STEM_LESSONS_BACKUP_FILE, stemLessons);
+}
+
+function getSyncedStemLessons(): StemLessonPlan[] {
+  let disk = loadJsonFile<StemLessonPlan[]>(STEM_LESSONS_FILE, []);
+  if (!Array.isArray(disk) || disk.length === 0) {
+    const backupList = loadJsonFile<StemLessonPlan[]>(STEM_LESSONS_BACKUP_FILE, []);
+    if (Array.isArray(backupList) && backupList.length > 0) {
+      disk = backupList;
+      saveJsonFile(STEM_LESSONS_FILE, disk);
+    }
+  }
+  const mergedMap = new Map<string, StemLessonPlan>();
+  if (Array.isArray(disk)) {
+    for (const item of disk) {
+      if (!item || !item.id) continue;
+      const cleanId = String(item.id).trim();
+      if (deletedStemLessonIds.has(cleanId)) continue;
+      mergedMap.set(cleanId, item);
+    }
+  }
+  let memoryHadExtra = false;
+  if (Array.isArray(stemLessons)) {
+    for (const memItem of stemLessons) {
+      if (!memItem || !memItem.id) continue;
+      const cleanId = String(memItem.id).trim();
+      if (deletedStemLessonIds.has(cleanId)) continue;
+      if (!mergedMap.has(cleanId)) {
+        mergedMap.set(cleanId, memItem);
+        memoryHadExtra = true;
+      }
+    }
+  }
+  stemLessons = Array.from(mergedMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  if (memoryHadExtra) {
+    saveJsonFile(STEM_LESSONS_FILE, stemLessons);
+    saveJsonFile(STEM_LESSONS_BACKUP_FILE, stemLessons);
+  }
+  return stemLessons;
+}
+
+function sanitizeSvgToDataUrl(rawText: string): string | null {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const cleaned = rawText
+    .replace(/```svg\s*/gi, '')
+    .replace(/```xml\s*/gi, '')
+    .replace(/```\s*/g, '')
+    .trim();
+  const match = cleaned.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!match) return null;
+  let svg = match[0];
+
+  // Strip dangerous elements, scripts, foreignObject, and external references
+  svg = svg
+    .replace(/<\s*(script|foreignObject|iframe|object|embed|applet|link|meta|audio|video)\b[\s\S]*?<\/\s*\1\s*>/gi, '')
+    .replace(/<\s*(script|foreignObject|iframe|object|embed|applet|link|meta)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(?:xlink:)?href\s*=\s*(?:"(?:javascript:|vbscript:|data:text\/html|https?:|\/\/)[^"]*"|'(?:javascript:|vbscript:|data:text\/html|https?:|\/\/)[^']*')/gi, '')
+    .replace(/src\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
+    .replace(/@import\b[^;]*;?/gi, '')
+    .replace(/url\(\s*['"]?\s*(?:https?:|\/\/|javascript:|data:text\/html)[^)]*\)/gi, 'none');
+
+  if (!/xmlns\s*=\s*["']http:\/\/www\.w3\.org\/2000\/svg["']/i.test(svg)) {
+    svg = svg.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  if (!/viewBox\s*=/i.test(svg)) {
+    svg = svg.replace(/<svg\b/i, '<svg viewBox="0 0 960 640"');
+  }
+
+  const base64 = Buffer.from(svg, 'utf-8').toString('base64');
+  return `data:image/svg+xml;base64,${base64}`;
+}
+
+async function generateStemTechnicalSvg(params: {
+  productName: string;
+  lessonTitle: string;
+  stemTheme: string;
+  materials: string[];
+  viewType: 'product_showcase' | 'technical_blueprint' | 'workflow_diagram';
+  customPrompt?: string;
+}): Promise<{ imageUrl: string; caption: string; title: string }> {
+  const viewInstructions =
+    params.viewType === 'product_showcase'
+      ? 'Vẽ phối cảnh 3D trực quan sinh động của sản phẩm STEM hoàn thiện đặt trên mặt bàn sáng, có đổ bóng mềm, màu sắc hài hòa hiện đại, kèm 5-6 đường chỉ dẫn (callout lines) ghi chú tiếng Việt các bộ phận chính và kích thước.'
+      : params.viewType === 'workflow_diagram'
+      ? 'Vẽ sơ đồ khối nguyên lí hoạt động của sản phẩm STEM theo dòng chảy rõ ràng (Đầu vào -> Bộ xử lí / Cơ cấu chính -> Đầu ra / Ứng dụng thực tế) với biểu tượng minh họa trực quan và chú thích tiếng Việt dễ hiểu.'
+      : 'Vẽ bản vẽ thiết kế kỹ thuật (Technical Blueprint) mặt cắt / mặt đứng sản phẩm STEM trên nền giấy kẻ ô kỹ thuật sáng màu (màu xanh lam nhạt/trắng), ghi rõ kích thước (cm/mm), vật liệu cấu tạo và 5-7 mũi tên chú thích chi tiết từng bộ phận bằng tiếng Việt.';
+
+  const prompt = `Bạn là kỹ sư thiết kế đồ họa kỹ thuật giáo dục STEM. Hãy tạo MỘT mã SVG duy nhất, sắc nét, đẹp mắt, kích thước viewBox="0 0 960 640" minh họa trực quan cho sản phẩm STEM sau:
+- Tên sản phẩm STEM: ${params.productName}
+- Tên bài dạy STEM: ${params.lessonTitle}
+- Chủ đề / Môn học: ${params.stemTheme}
+- Vật liệu chính: ${params.materials.slice(0, 10).join(', ') || 'Vật liệu phổ thông dễ kiếm'}
+- Kiểu bản vẽ yêu cầu: ${viewInstructions}
+${params.customPrompt ? `- Yêu cầu bổ sung của giáo viên: ${params.customPrompt}` : ''}
+
+QUY TẮC KỸ THUẬT BẮT BUỘC CHO SVG:
+1. Chỉ trả về DUY NHẤT thẻ <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640">...</svg>, KHÔNG giải thích, KHÔNG markdown.
+2. Sử dụng font-family="'Segoe UI', 'Roboto', Arial, sans-serif", chữ tiếng Việt có dấu rõ ràng, KHÔNG chồng đè chữ lên nhau, KHÔNG tràn ra ngoài khung 960x640.
+3. Dùng các hình khối vector sắc nét (<rect>, <circle>, <ellipse>, <polygon>, <path>, <line>, <defs><linearGradient>), đổ bóng nhẹ, khung tiêu đề trên cùng và hộp chú thích vật liệu/nguyên lí ở góc dưới.
+4. Tuyệt đối KHÔNG dùng thẻ <script>, <foreignObject>, <img>, hay đường dẫn bên ngoài.`;
+
+  const { response } = await generateWithFallback(
+    prompt,
+    {
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    },
+    DEFAULT_CANDIDATE_MODELS,
+    'STEM Technical SVG'
+  );
+
+  const rawText = String(response?.text || '').trim();
+  const dataUrl = sanitizeSvgToDataUrl(rawText);
+  if (!dataUrl) {
+    throw new Error('Không thể tạo bản vẽ minh họa sản phẩm hợp lệ. Vui lòng thử lại.');
+  }
+
+  const title =
+    params.viewType === 'product_showcase'
+      ? `Minh họa phối cảnh sản phẩm: ${params.productName}`
+      : params.viewType === 'workflow_diagram'
+      ? `Sơ đồ nguyên lí hoạt động: ${params.productName}`
+      : `Bản vẽ cấu tạo kỹ thuật: ${params.productName}`;
+
+  const caption =
+    params.viewType === 'product_showcase'
+      ? `Hình minh họa phối cảnh và các bộ phận chính của sản phẩm "${params.productName}"`
+      : params.viewType === 'workflow_diagram'
+      ? `Sơ đồ nguyên lí hoạt động và quy trình vận hành sản phẩm "${params.productName}"`
+      : `Bản vẽ phác họa kỹ thuật, kích thước và chú thích vật liệu của sản phẩm "${params.productName}"`;
+
+  return { imageUrl: dataUrl, caption, title };
 }
 
 function isExamOwnerMatch(
@@ -4368,6 +4518,549 @@ YÊU CẦU BẮT BUỘC:
     try {
       broadcastEvent('lesson_plan:deleted', { id });
     } catch (_) {}
+    return res.json({ success: true, id });
+  });
+
+  // 19. STEM Lesson Authoring, Product Technical Illustration & Storage Endpoints
+  const requireTeacherOrAdminForStem = (req: express.Request, res: express.Response): User | null => {
+    const authCheck = resolveAuthenticatedUser(req);
+    if (!authCheck.user) {
+      res.status(401).json({ error: 'Vui lòng đăng nhập tài khoản giáo viên hoặc quản trị để sử dụng chức năng STEM.' });
+      return null;
+    }
+    if (authCheck.user.role !== 'admin' && authCheck.user.role !== 'teacher') {
+      res.status(403).json({ error: 'Chỉ tài khoản giáo viên hoặc quản trị mới có quyền soạn bài dạy STEM.' });
+      return null;
+    }
+    return authCheck.user;
+  };
+
+  app.post('/api/generate-stem-lesson', async (req, res) => {
+    const actor = requireTeacherOrAdminForStem(req, res);
+    if (!actor) return;
+
+    try {
+      const body = (req.body || {}) as Partial<StemGenerationOptions>;
+      const grade = String(body.grade || '').trim();
+      const rawTopic = String(body.stemTheme || '').trim();
+      const lessonTitle = String(body.lessonTitle || '').trim();
+      const productName = String(body.productName || '').trim().slice(0, 220);
+      const periods = Math.min(Math.max(Number(body.periods) || 2, 1), 12);
+      const schoolName = String(body.schoolName || 'TRƯỜNG THPT').trim().slice(0, 160);
+      const departmentName = String(body.departmentName || 'TỔ TIN HỌC').trim().slice(0, 160);
+      const teacherName = String(body.teacherName || actor.fullName || 'Giáo viên bộ môn').trim().slice(0, 120);
+      const additionalInstructions = String(body.additionalInstructions || '').trim().slice(0, 1800);
+
+      const gradeTopics = CURRICULUM_DATA[grade];
+      if (!gradeTopics) {
+        return res.status(400).json({
+          error: 'Khối lớp soạn bài STEM phải thuộc sách giáo khoa Tin học Lớp 10, Lớp 11 hoặc Lớp 12.',
+        });
+      }
+
+      // Strictly verify topic/lesson exists in the official Informatics 10/11/12 curriculum catalog
+      // Supports BOTH whole-topic STEM lessons ("Tất cả các bài trong chủ đề" or exact topic name) AND single official lessons
+      let resolvedTopic = '';
+      let isWholeTopicStem = false;
+      const isTopicAllRequest =
+        !lessonTitle ||
+        lessonTitle === 'Tất cả các bài trong chủ đề' ||
+        (rawTopic && lessonTitle === rawTopic);
+
+      if (isTopicAllRequest && rawTopic && Array.isArray(gradeTopics[rawTopic])) {
+        resolvedTopic = rawTopic;
+        isWholeTopicStem = true;
+      } else if (
+        rawTopic &&
+        Array.isArray(gradeTopics[rawTopic]) &&
+        gradeTopics[rawTopic].includes(lessonTitle) &&
+        lessonTitle !== 'Tất cả các bài trong chủ đề'
+      ) {
+        resolvedTopic = rawTopic;
+      } else {
+        for (const [topicName, lessons] of Object.entries(gradeTopics)) {
+          if (lessonTitle === topicName) {
+            resolvedTopic = topicName;
+            isWholeTopicStem = true;
+            break;
+          }
+          if (lessons.includes(lessonTitle) && lessonTitle !== 'Tất cả các bài trong chủ đề') {
+            resolvedTopic = topicName;
+            break;
+          }
+        }
+      }
+
+      if (!resolvedTopic) {
+        return res.status(400).json({
+          error: 'Bài dạy STEM chỉ được chọn theo Chủ đề hoặc Tên bài học trong danh mục sách giáo khoa Tin học lớp 10, 11, 12.',
+        });
+      }
+
+      const subject = 'Tin học (GDPT 2018) - Kết nối tri thức với cuộc sống';
+      const stemTheme = resolvedTopic;
+      const officialLessonsInTopic = (gradeTopics[resolvedTopic] || []).filter(
+        (item) => item !== 'Tất cả các bài trong chủ đề'
+      );
+      const displayLessonTitle = isWholeTopicStem ? resolvedTopic : lessonTitle;
+
+      // Gather authentic textbook knowledge (either single lesson or aggregated across all lessons of the topic)
+      let textbookCitation = '';
+      let coreConceptsSummary = '';
+      let keyFactsSummary = '';
+
+      if (isWholeTopicStem) {
+        const refs = officialLessonsInTopic.map((l) => getLessonTextbookReference(grade, resolvedTopic, l));
+        const firstBook = refs[0]?.textbookTitle || `Sách giáo khoa Tin học ${grade} (Kết nối tri thức với cuộc sống)`;
+        textbookCitation = `${firstBook} — Bao quát toàn bộ ${officialLessonsInTopic.length} bài: ${officialLessonsInTopic.join('; ')}`;
+        coreConceptsSummary = Array.from(
+          new Set(refs.flatMap((r) => r.coreConcepts || []))
+        )
+          .slice(0, 18)
+          .join('; ');
+        keyFactsSummary = refs
+          .slice(0, 6)
+          .map((r) => `${r.lessonName}: ${r.keyFacts}`)
+          .join(' | ');
+      } else {
+        const textbookRef = getLessonTextbookReference(grade, resolvedTopic, lessonTitle);
+        textbookCitation = `${textbookRef.textbookTitle} (${textbookRef.pageRange})`;
+        coreConceptsSummary = textbookRef.coreConcepts.join('; ');
+        keyFactsSummary = textbookRef.keyFacts;
+      }
+
+      const productGuidanceLine = productName
+        ? `- Hướng sản phẩm STEM gợi ý từ hệ thống (bạn hãy chuẩn hóa hoặc đề xuất tên sản phẩm cụ thể, hấp dẫn và khả thi nhất vào trường proposedProductName): ${productName}`
+        : `- Tên sản phẩm STEM: TỰ ĐỀ XUẤT tên một sản phẩm STEM cụ thể, trực quan, khả thi với học sinh THPT và gắn chặt kiến thức Tin học của ${isWholeTopicStem ? 'chủ đề' : 'bài học'} này (ghi vào trường proposedProductName).`;
+
+      const stemPrompt = `Bạn là chuyên gia giáo dục STEM môn Tin học THPT hàng đầu Việt Nam theo Chương trình GDPT 2018 và Công văn 3089/BGDĐT-GDTrH.
+Hãy soạn KẾ HOẠCH BÀI DẠY STEM hoàn chỉnh kèm PHIẾU HỌC TẬP HỌC SINH (QUY TRÌNH THIẾT KẾ KỸ THUẬT) bằng tiếng Việt chuẩn mực, bám sát CHẶT CHẼ nội dung trong Sách giáo khoa Tin học sau:
+
+THÔNG TIN BÀI DẠY STEM (THEO DANH MỤC SGK TIN HỌC ${grade.toUpperCase()}):
+- Trường: ${schoolName} | Tổ chuyên môn: ${departmentName} | Giáo viên: ${teacherName}
+- Môn học: ${subject} | Khối lớp: ${grade}
+- Phạm vi thiết kế STEM: ${isWholeTopicStem ? `BÀI HỌC STEM TÍCH HỢP CẢ CHỦ ĐỀ (${officialLessonsInTopic.length} bài trong chủ đề)` : 'BÀI HỌC STEM THEO BÀI HỌC CỤ THỂ'}
+- Tài liệu gốc: ${textbookCitation}
+- Chủ đề SGK: ${resolvedTopic}
+- Tên bài / Chủ đề STEM (bắt buộc giữ đúng danh mục SGK): ${displayLessonTitle}
+- Kiến thức cốt lõi SGK: ${coreConceptsSummary}
+- Nội dung trọng tâm SGK: ${keyFactsSummary}
+${productGuidanceLine}
+- Thời lượng: ${periods} tiết (${periods * 45} phút)
+${additionalInstructions ? `- Yêu cầu bổ sung từ giáo viên: ${additionalInstructions}` : ''}
+
+YÊU CẦU CẤU TRÚC BẮT BUỘC:
+1. Đề xuất tên sản phẩm STEM rõ ràng, thực tiễn và giàu tính sáng tạo trong trường "proposedProductName", đồng nhất tên sản phẩm đó xuyên suốt bài dạy, các bước thiết kế kỹ thuật, bảng chi phí và mô tả bản vẽ.
+2. Tích hợp đầy đủ 4 trụ cột S-T-E-M (Khoa học - Công nghệ - Kỹ thuật - Toán học) cụ thể, lấy kiến thức Tin học của "${displayLessonTitle}" (${grade}) làm kiến thức nền trung tâm gắn trực tiếp vào sản phẩm STEM đã đề xuất.
+3. Đáp ứng đủ 4 yêu cầu bài học STEM: Tích hợp kiến thức/kỹ năng STEM, Có tính thực tiễn, Khuyến khích tư duy sáng tạo, Tăng cường khả năng vận dụng kiến thức.
+4. Nêu rõ 4 lưu ý khi thiết kế bài học STEM: Lựa chọn vấn đề phù hợp, Xây dựng kế hoạch chi tiết (nội dung, hoạt động, thời gian), Chuẩn bị đầy đủ nguyên vật liệu, Tạo môi trường học tập tích cực.
+4. Tiến trình tổ chức dạy học STEM ĐÚNG ĐỦ 9 BƯỚC theo chuẩn thiết kế bài học STEM:
+   - Bước 1: Xác định vấn đề
+   - Bước 2: Nghiên cứu kiến thức nền
+   - Bước 3: Đề xuất các giải pháp
+   - Bước 4: Lựa chọn giải pháp
+   - Bước 5: Chế tạo mô hình (nguyên mẫu)
+   - Bước 6: Thử nghiệm và đánh giá
+   - Bước 7: Chia sẻ thảo luận
+   - Bước 8: Điều chỉnh thiết kế
+   - Bước 9: Đánh giá (định tính và định lượng)
+   (Tổng thời lượng các bước cộng lại khớp ${periods * 45} phút).
+5. Phiếu học tập Học sinh bám sát Quy trình Thiết kế Kỹ thuật 7 bước:
+   - Bước 1 (Vấn đề): Vấn đề cần giải quyết, 3-4 câu hỏi ôn tập kiến thức nền trọng tâm, danh sách vật liệu/dụng cụ cung cấp.
+   - Bước 2 (Ý tưởng): Hướng dẫn học sinh phác thảo 4 ý tưởng và khoanh tròn ý tưởng tốt nhất.
+   - Bước 3 (Lập kế hoạch): Hướng dẫn phác họa sản phẩm chỉ rõ nguyên lí/kiến thức áp dụng, danh sách vật liệu, phân công công việc trong nhóm.
+   - Bước 4 (Tạo dựng): Các bước chế tạo chi tiết + lưu ý an toàn khi sử dụng dụng cụ/thiết bị.
+   - Bước 5 (Kiểm tra): 3-4 câu hỏi kiểm tra thực tế (dạng Có/Chưa) và hướng dẫn phân tích Thành phần tốt / Thành phần chưa tốt.
+   - Bước 6 (Cải thiện): Câu hỏi phân tích nguyên nhân hạn chế và đề xuất phương án cải thiện.
+   - Bước 7 (Chia sẻ):
+     + Bảng dự toán chi phí vật liệu mẫu thực tế tại Việt Nam (VNĐ): 5-7 vật liệu phổ thông với Tên vật liệu, Đơn vị tính, Đơn giá, Số lượng, Thành tiền (= Đơn giá * Số lượng).
+     + Dàn ý thuyết trình chia sẻ ĐÚNG 6 MỤC:
+       a. Tên nhóm và thành viên
+       b. Lí do tạo dựng sản phẩm
+       c. Cấu tạo của sản phẩm
+       d. Thử nghiệm và nguyên lí hoạt động
+       e. Đánh giá tính hiệu quả, sáng tạo, thẩm mĩ
+       g. Mặt hạn chế và ý tưởng cải thiện
+     + Đúng 7 tiêu chí cụ thể cho Phiếu đánh giá chéo giữa các nhóm (thang 5 sao: Xuất sắc=5, Tốt=4, Khá=3, Trung bình=2, Yếu=1).
+6. Bảng Rubric đánh giá định lượng & định tính gồm 5 tiêu chí rõ ràng (tổng 100 điểm).`;
+
+      const stemResponseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          proposedProductName: { type: Type.STRING },
+          requirementsMet: {
+            type: Type.OBJECT,
+            properties: {
+              stemIntegration: {
+                type: Type.OBJECT,
+                properties: {
+                  science: { type: Type.STRING },
+                  technology: { type: Type.STRING },
+                  engineering: { type: Type.STRING },
+                  mathematics: { type: Type.STRING },
+                },
+                required: ['science', 'technology', 'engineering', 'mathematics'],
+              },
+              practicalValue: { type: Type.STRING },
+              creativeThinking: { type: Type.STRING },
+              realWorldApplication: { type: Type.STRING },
+            },
+            required: ['stemIntegration', 'practicalValue', 'creativeThinking', 'realWorldApplication'],
+          },
+          objectives: {
+            type: Type.OBJECT,
+            properties: {
+              knowledge: { type: Type.ARRAY, items: { type: Type.STRING } },
+              stemCompetencies: { type: Type.ARRAY, items: { type: Type.STRING } },
+              qualities: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ['knowledge', 'stemCompetencies', 'qualities'],
+          },
+          productCriteria: { type: Type.ARRAY, items: { type: Type.STRING } },
+          designNotes: {
+            type: Type.OBJECT,
+            properties: {
+              problemSelection: { type: Type.STRING },
+              detailedPlanNote: { type: Type.STRING },
+              materialsPrep: { type: Type.ARRAY, items: { type: Type.STRING } },
+              positiveEnvironment: { type: Type.STRING },
+            },
+            required: ['problemSelection', 'detailedPlanNote', 'materialsPrep', 'positiveEnvironment'],
+          },
+          steps9: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                stepNumber: { type: Type.INTEGER },
+                stepName: { type: Type.STRING },
+                durationMinutes: { type: Type.INTEGER },
+                objective: { type: Type.STRING },
+                teacherActivity: { type: Type.STRING },
+                studentActivity: { type: Type.STRING },
+                expectedProduct: { type: Type.STRING },
+              },
+              required: ['stepNumber', 'stepName', 'durationMinutes', 'objective', 'teacherActivity', 'studentActivity', 'expectedProduct'],
+            },
+          },
+          assessmentRubric: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                criteria: { type: Type.STRING },
+                maxScore: { type: Type.INTEGER },
+                excellent: { type: Type.STRING },
+                good: { type: Type.STRING },
+                pass: { type: Type.STRING },
+                needImprovement: { type: Type.STRING },
+              },
+              required: ['criteria', 'maxScore', 'excellent', 'good', 'pass', 'needImprovement'],
+            },
+          },
+          studentWorksheet: {
+            type: Type.OBJECT,
+            properties: {
+              step1Problem: {
+                type: Type.OBJECT,
+                properties: {
+                  problemStatement: { type: Type.STRING },
+                  backgroundQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  providedMaterials: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['problemStatement', 'backgroundQuestions', 'providedMaterials'],
+              },
+              step2Ideas: {
+                type: Type.OBJECT,
+                properties: {
+                  instruction: { type: Type.STRING },
+                  guidingPrompts: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['instruction', 'guidingPrompts'],
+              },
+              step3Plan: {
+                type: Type.OBJECT,
+                properties: {
+                  sketchInstruction: { type: Type.STRING },
+                  requiredMaterialsHint: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  teamRoles: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['sketchInstruction', 'requiredMaterialsHint', 'teamRoles'],
+              },
+              step4Create: {
+                type: Type.OBJECT,
+                properties: {
+                  buildSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  safetyNotes: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['buildSteps', 'safetyNotes'],
+              },
+              step5Test: {
+                type: Type.OBJECT,
+                properties: {
+                  testQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  goodBadHint: { type: Type.STRING },
+                },
+                required: ['testQuestions', 'goodBadHint'],
+              },
+              step6Improve: {
+                type: Type.OBJECT,
+                properties: {
+                  guidingQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['guidingQuestions'],
+              },
+              step7Share: {
+                type: Type.OBJECT,
+                properties: {
+                  estimatedCosts: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        name: { type: Type.STRING },
+                        unit: { type: Type.STRING },
+                        unitPrice: { type: Type.NUMBER },
+                        quantity: { type: Type.NUMBER },
+                        totalPrice: { type: Type.NUMBER },
+                      },
+                      required: ['name', 'unit', 'unitPrice', 'quantity', 'totalPrice'],
+                    },
+                  },
+                  presentationOutline: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        label: { type: Type.STRING },
+                        title: { type: Type.STRING },
+                        prompt: { type: Type.STRING },
+                      },
+                      required: ['label', 'title', 'prompt'],
+                    },
+                  },
+                  peerEvaluationCriteria: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['estimatedCosts', 'presentationOutline', 'peerEvaluationCriteria'],
+              },
+            },
+            required: ['step1Problem', 'step2Ideas', 'step3Plan', 'step4Create', 'step5Test', 'step6Improve', 'step7Share'],
+          },
+          productBlueprintDescription: { type: Type.STRING },
+        },
+        required: [
+          'proposedProductName',
+          'requirementsMet',
+          'objectives',
+          'productCriteria',
+          'designNotes',
+          'steps9',
+          'assessmentRubric',
+          'studentWorksheet',
+          'productBlueprintDescription',
+        ],
+      };
+
+      const { response } = await generateWithFallback(
+        stemPrompt,
+        {
+          responseMimeType: 'application/json',
+          responseSchema: stemResponseSchema,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+        DEFAULT_CANDIDATE_MODELS,
+        'STEM Lesson Plan'
+      );
+
+      const rawStemJson = String(response?.text || '{}')
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const parsed = JSON.parse(rawStemJson || '{}');
+      const finalProductName =
+        String(parsed?.proposedProductName || productName || `Sản phẩm STEM ${displayLessonTitle}`).trim().slice(0, 220);
+
+      const materialsForDiagram: string[] = Array.isArray(parsed?.studentWorksheet?.step1Problem?.providedMaterials)
+        ? parsed.studentWorksheet.step1Problem.providedMaterials
+        : Array.isArray(parsed?.designNotes?.materialsPrep)
+        ? parsed.designNotes.materialsPrep
+        : [];
+
+      // Generate a tailored technical diagram SVG illustration for the STEM product
+      const illustrations: StemProductIllustration[] = [];
+      try {
+        const blueprint = await generateStemTechnicalSvg({
+          productName: finalProductName,
+          lessonTitle: displayLessonTitle,
+          stemTheme: stemTheme || subject,
+          materials: materialsForDiagram,
+          viewType: 'technical_blueprint',
+          customPrompt: parsed?.productBlueprintDescription || additionalInstructions,
+        });
+        illustrations.push({
+          id: `STEM-IMG-${Date.now()}-1`,
+          title: blueprint.title,
+          caption: blueprint.caption,
+          viewType: 'technical_diagram',
+          imageUrl: blueprint.imageUrl,
+          materialsCallouts: materialsForDiagram.slice(0, 6),
+        });
+      } catch (imgErr: any) {
+        console.warn('[STEM] Optional technical blueprint SVG generation skipped:', imgErr?.message);
+      }
+
+      // Normalize estimated cost totals safely
+      const rawCosts = Array.isArray(parsed?.studentWorksheet?.step7Share?.estimatedCosts)
+        ? parsed.studentWorksheet.step7Share.estimatedCosts
+        : [];
+      const normalizedCosts = rawCosts.map((c: any) => {
+        const unitPrice = Math.max(0, Number(c?.unitPrice) || 0);
+        const quantity = Math.max(0, Number(c?.quantity) || 1);
+        return {
+          name: String(c?.name || 'Vật liệu').trim(),
+          unit: String(c?.unit || 'Cái').trim(),
+          unitPrice,
+          quantity,
+          totalPrice: unitPrice * quantity,
+        };
+      });
+
+      const stemPlan: StemLessonPlan = {
+        id: `STEM-${Date.now().toString(36).toUpperCase()}`,
+        schoolName,
+        departmentName,
+        teacherName,
+        subject,
+        grade,
+        lessonTitle: displayLessonTitle,
+        stemTheme: stemTheme || displayLessonTitle,
+        productName: finalProductName,
+        periods,
+        createdAt: new Date().toISOString(),
+        createdBy: actor.id,
+        requirementsMet: parsed.requirementsMet,
+        objectives: parsed.objectives,
+        productCriteria: Array.isArray(parsed.productCriteria) ? parsed.productCriteria : [],
+        designNotes: parsed.designNotes,
+        steps9: Array.isArray(parsed.steps9) ? parsed.steps9 : [],
+        assessmentRubric: Array.isArray(parsed.assessmentRubric) ? parsed.assessmentRubric : [],
+        studentWorksheet: {
+          ...parsed.studentWorksheet,
+          step7Share: {
+            ...parsed.studentWorksheet.step7Share,
+            estimatedCosts: normalizedCosts,
+          },
+        },
+        illustrations,
+        productBlueprintDescription: String(parsed?.productBlueprintDescription || ''),
+      };
+
+      const existing = getSyncedStemLessons().filter(p => p.id !== stemPlan.id);
+      persistStemLessonsToDisk([stemPlan, ...existing].slice(0, 80));
+
+      return res.status(201).json(stemPlan);
+    } catch (err: any) {
+      const formatted = formatGeminiErrorForUser(err, 'Không thể soạn bài dạy STEM');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/generate-stem-product-image', async (req, res) => {
+    const actor = requireTeacherOrAdminForStem(req, res);
+    if (!actor) return;
+
+    try {
+      const productName = String(req.body?.productName || '').trim().slice(0, 220);
+      const lessonTitle = String(req.body?.lessonTitle || productName).trim().slice(0, 240);
+      const stemTheme = String(req.body?.stemTheme || 'Bài học STEM').trim().slice(0, 200);
+      const customPrompt = String(req.body?.customPrompt || '').trim().slice(0, 1000);
+      const rawView = String(req.body?.viewType || 'technical_blueprint');
+      const viewType: 'product_showcase' | 'technical_blueprint' | 'workflow_diagram' =
+        rawView === 'product_showcase' || rawView === 'workflow_diagram' ? rawView : 'technical_blueprint';
+      const materials = Array.isArray(req.body?.materials)
+        ? req.body.materials.map((m: any) => String(m || '').trim().slice(0, 80)).filter(Boolean).slice(0, 12)
+        : [];
+
+      if (!productName) {
+        return res.status(400).json({ error: 'Vui lòng cung cấp tên sản phẩm STEM để vẽ hình minh họa.' });
+      }
+
+      const generated = await generateStemTechnicalSvg({
+        productName,
+        lessonTitle,
+        stemTheme,
+        materials,
+        viewType,
+        customPrompt,
+      });
+
+      const illustration: StemProductIllustration = {
+        id: `STEM-IMG-${Date.now().toString(36).toUpperCase()}`,
+        title: generated.title,
+        caption: generated.caption,
+        viewType: 'technical_diagram',
+        imageUrl: generated.imageUrl,
+        materialsCallouts: materials.slice(0, 6),
+      };
+
+      return res.json(illustration);
+    } catch (err: any) {
+      const formatted = formatGeminiErrorForUser(err, 'Không thể tạo hình ảnh minh họa sản phẩm STEM');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  app.get('/api/stem-lessons', (req, res) => {
+    const actor = requireTeacherOrAdminForStem(req, res);
+    if (!actor) return;
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    const all = getSyncedStemLessons();
+    if (actor.role === 'admin') {
+      return res.json(all);
+    }
+    return res.json(all.filter(item => !item.createdBy || item.createdBy === actor.id));
+  });
+
+  app.post('/api/stem-lessons', (req, res) => {
+    const actor = requireTeacherOrAdminForStem(req, res);
+    if (!actor) return;
+    try {
+      const plan = req.body as StemLessonPlan;
+      if (!plan || typeof plan !== 'object' || !plan.id || !/^[A-Za-z0-9_-]{3,80}$/.test(String(plan.id))) {
+        return res.status(400).json({ error: 'Dữ liệu bài dạy STEM không hợp lệ.' });
+      }
+      const existing = getSyncedStemLessons().find(p => p.id === plan.id);
+      if (existing && existing.createdBy && existing.createdBy !== actor.id && actor.role !== 'admin') {
+        return res.status(403).json({ error: 'Bạn không có quyền chỉnh sửa bài dạy STEM của giáo viên khác.' });
+      }
+      const safePlan: StemLessonPlan = {
+        ...plan,
+        createdBy: existing?.createdBy || actor.id,
+      };
+      deletedStemLessonIds.delete(safePlan.id);
+      const updated = [safePlan, ...getSyncedStemLessons().filter(p => p.id !== safePlan.id)].slice(0, 80);
+      persistStemLessonsToDisk(updated);
+      return res.status(201).json(safePlan);
+    } catch (err: any) {
+      return res.status(500).json({ error: 'Không thể lưu bài dạy STEM: ' + err.message });
+    }
+  });
+
+  app.delete('/api/stem-lessons/:id', (req, res) => {
+    const actor = requireTeacherOrAdminForStem(req, res);
+    if (!actor) return;
+    const id = String(req.params.id || '').trim();
+    if (!id || !/^[A-Za-z0-9_-]{3,80}$/.test(id)) {
+      return res.status(400).json({ error: 'Mã bài dạy STEM không hợp lệ.' });
+    }
+    const all = getSyncedStemLessons();
+    const target = all.find(p => p.id === id);
+    if (target && target.createdBy && target.createdBy !== actor.id && actor.role !== 'admin') {
+      return res.status(403).json({ error: 'Bạn không có quyền xóa bài dạy STEM này.' });
+    }
+    deletedStemLessonIds.add(id);
+    persistStemLessonsToDisk(all.filter(p => p.id !== id));
     return res.json({ success: true, id });
   });
 
