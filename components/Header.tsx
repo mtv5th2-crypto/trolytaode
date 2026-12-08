@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, LogOut, UserPlus, Users, GraduationCap, FolderKanban, FlaskConical } from 'lucide-react';
+import { Sparkles, BarChart3, Smartphone, X, KeyRound, ArrowRight, Shuffle, LogIn, LogOut, UserPlus, Users, GraduationCap, FolderKanban, FlaskConical, Languages } from 'lucide-react';
 import { User } from '../types';
 import { authService } from '../services/authService';
 
@@ -12,6 +12,7 @@ export type CreationMode =
   | 'educational_plan'
   | 'test_plan'
   | 'stem'
+  | 'bilingual'
   | 'student_practice';
 
 interface Props {
@@ -88,6 +89,7 @@ const Header: React.FC<Props> = ({
         creationMode === 'educational_plan' ||
         creationMode === 'test_plan' ||
         creationMode === 'stem' ||
+        creationMode === 'bilingual' ||
         creationMode === 'student_practice')
     ) {
       onSelectCreationMode('ai');
@@ -115,6 +117,14 @@ const Header: React.FC<Props> = ({
     if (isStudentAccount) return;
     if (onSelectCreationMode) {
       onSelectCreationMode('stem');
+    }
+    onSelectView('generator');
+  };
+
+  const handleOpenBilingual = () => {
+    if (isStudentAccount) return;
+    if (onSelectCreationMode) {
+      onSelectCreationMode('bilingual');
     }
     onSelectView('generator');
   };
@@ -206,6 +216,7 @@ const Header: React.FC<Props> = ({
                     creationMode !== 'tn_thpt' &&
                     !isPlanningMode &&
                     creationMode !== 'stem' &&
+                    creationMode !== 'bilingual' &&
                     creationMode !== 'student_practice'
                       ? 'bg-white text-sky-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -250,6 +261,19 @@ const Header: React.FC<Props> = ({
                 >
                   <FlaskConical className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
                   <span>STEM</span>
+                </button>
+
+                <button
+                  onClick={handleOpenBilingual}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    currentView === 'generator' && creationMode === 'bilingual'
+                      ? 'bg-white text-sky-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Lọc từ khóa tiếng Anh, từ viết tắt kèm nghĩa, phiên âm, ví dụ và loa hướng dẫn đọc"
+                >
+                  <Languages className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                  <span>Song ngữ</span>
                 </button>
 
                 <button

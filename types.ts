@@ -469,4 +469,39 @@ export interface StemGenerationOptions {
   presetCategory?: 'handmade_geometry' | 'iot_watering' | 'lan_network' | 'solar_house' | 'custom';
 }
 
+export type BilingualTermCategory = 'abbreviation' | 'textbook_english' | 'key_vocabulary';
+
+export interface BilingualGlossaryTerm {
+  id: string;
+  term: string;
+  fullForm?: string;
+  category: BilingualTermCategory;
+  vietnameseMeaning: string;
+  ipaPronunciation: string;
+  vietnamesePhonetic: string;
+  simpleExampleEn: string;
+  simpleExampleVi: string;
+}
+
+export interface BilingualGlossarySheet {
+  id: string;
+  grade: string;
+  topic: string;
+  lessonTitle: string;
+  textbookPages: string;
+  createdAt: string;
+  createdBy?: string;
+  terms: BilingualGlossaryTerm[];
+}
+
+export interface BilingualGenerationOptions {
+  grade: string;
+  topic: string;
+  lessonTitle: string;
+  includeAbbreviations?: boolean;
+  includeTextbookEnglish?: boolean;
+  includeKeyVocabulary?: boolean;
+  additionalInstructions?: string;
+}
+
 

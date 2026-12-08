@@ -24,8 +24,9 @@ import { LessonPlanStudio } from './components/LessonPlanStudio';
 import { EducationalPlanStudio } from './components/EducationalPlanStudio';
 import { TestPlanStudio } from './components/TestPlanStudio';
 import { StemLessonStudio } from './components/StemLessonStudio';
+import { BilingualStudio } from './components/BilingualStudio';
 import { StudentPracticeStudio } from './components/StudentPracticeStudio';
-import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, CalendarRange, ClipboardCheck, FolderKanban, FlaskConical, X } from 'lucide-react';
+import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, CalendarRange, ClipboardCheck, FolderKanban, FlaskConical, Languages, X } from 'lucide-react';
 
 const App: React.FC = () => {
   const [test, setTest] = useState<Test | null>(null);
@@ -721,10 +722,10 @@ const App: React.FC = () => {
         {/* If logged in as a Student account, strictly show only StudentPracticeStudio under "Soạn đề" without any other tabs */}
         {isStudentAccount ? (
           <StudentPracticeStudio currentUser={currentUser} />
-        ) : creationMode === 'shuffle' || isPlanningMode || creationMode === 'stem' ? (
+        ) : creationMode === 'shuffle' || isPlanningMode || creationMode === 'stem' || creationMode === 'bilingual' ? (
           <div className="space-y-6">
             {/* Unified Top Switcher Tabs for Quick Navigation */}
-            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-4xl mx-auto print:hidden">
+            <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-5xl mx-auto print:hidden">
               <button
                 type="button"
                 onClick={() => handleSelectCreationMode('tn_thpt')}
@@ -784,6 +785,18 @@ const App: React.FC = () => {
               >
                 <FlaskConical className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                 <span>STEM</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectCreationMode('bilingual')}
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                  creationMode === 'bilingual'
+                    ? 'bg-white text-sky-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
+              >
+                <Languages className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span>Song ngữ</span>
               </button>
             </div>
 
@@ -892,6 +905,10 @@ const App: React.FC = () => {
             {creationMode === 'stem' && (
               <StemLessonStudio currentUser={currentUser} />
             )}
+
+            {creationMode === 'bilingual' && (
+              <BilingualStudio currentUser={currentUser} />
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -961,6 +978,14 @@ const App: React.FC = () => {
                 >
                   <FlaskConical className="w-4 h-4 text-indigo-600" />
                   <span>STEM</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCreationMode('bilingual')}
+                  className="col-span-2 sm:col-span-1 lg:col-span-2 py-2.5 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-sky-800 bg-sky-50/80 hover:bg-white border border-sky-200/80"
+                >
+                  <Languages className="w-4 h-4 text-sky-600" />
+                  <span>Song ngữ</span>
                 </button>
               </div>
 

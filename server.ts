@@ -21,7 +21,11 @@ import type {
   LessonPlanGenerationOptions,
   StemLessonPlan,
   StemGenerationOptions,
-  StemProductIllustration
+  StemProductIllustration,
+  BilingualGlossarySheet,
+  BilingualGlossaryTerm,
+  BilingualGenerationOptions,
+  BilingualTermCategory
 } from './types.ts';
 import { 
   getLessonTextbookReference, 
@@ -41,6 +45,7 @@ import {
   findAppendix6CyberSecurityForLesson,
   ATM_GROUP_DESCRIPTIONS,
 } from './utils/cyberSecurityAppendix6.ts';
+import { buildLocalBilingualGlossary } from './utils/bilingualGlossaryFallback.ts';
 
 // Extract CLI arguments (e.g. tsx server.ts --port 3000 --host 0.0.0.0)
 const cliArgs = process.argv.slice(2);
@@ -65,6 +70,8 @@ const LESSON_PLANS_FILE = path.join(DATA_DIR, 'lesson_plans.json');
 const LESSON_PLANS_BACKUP_FILE = path.join(DATA_DIR, 'lesson_plans.backup.json');
 const STEM_LESSONS_FILE = path.join(DATA_DIR, 'stem_lessons.json');
 const STEM_LESSONS_BACKUP_FILE = path.join(DATA_DIR, 'stem_lessons.backup.json');
+const BILINGUAL_GLOSSARIES_FILE = path.join(DATA_DIR, 'bilingual_glossaries.json');
+const BILINGUAL_GLOSSARIES_BACKUP_FILE = path.join(DATA_DIR, 'bilingual_glossaries.backup.json');
 const DEFAULT_SHARED_APP_URL = 'https://ais-pre-xa4x2tyqdc6gyzgrlf5yht-632314829270.asia-southeast1.run.app';
 
 // ==========================================
@@ -655,6 +662,57 @@ function getSyncedStemLessons(): StemLessonPlan[] {
   return stemLessons;
 }
 
+let bilingualGlossaries: BilingualGlossarySheet[] = [];
+const deletedBilingualGlossaryIds = new Set<string>();
+
+function persistBilingualGlossariesToDisk(list: BilingualGlossarySheet[]): void {
+  bilingualGlossaries = [...list].sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  saveJsonFile(BILINGUAL_GLOSSARIES_FILE, bilingualGlossaries);
+  saveJsonFile(BILINGUAL_GLOSSARIES_BACKUP_FILE, bilingualGlossaries);
+}
+
+function getSyncedBilingualGlossaries(): BilingualGlossarySheet[] {
+  let disk = loadJsonFile<BilingualGlossarySheet[]>(BILINGUAL_GLOSSARIES_FILE, []);
+  if (!Array.isArray(disk) || disk.length === 0) {
+    const backupList = loadJsonFile<BilingualGlossarySheet[]>(BILINGUAL_GLOSSARIES_BACKUP_FILE, []);
+    if (Array.isArray(backupList) && backupList.length > 0) {
+      disk = backupList;
+      saveJsonFile(BILINGUAL_GLOSSARIES_FILE, disk);
+    }
+  }
+  const mergedMap = new Map<string, BilingualGlossarySheet>();
+  if (Array.isArray(disk)) {
+    for (const item of disk) {
+      if (!item || !item.id) continue;
+      const cleanId = String(item.id).trim();
+      if (deletedBilingualGlossaryIds.has(cleanId)) continue;
+      mergedMap.set(cleanId, item);
+    }
+  }
+  let memoryHadExtra = false;
+  if (Array.isArray(bilingualGlossaries)) {
+    for (const memItem of bilingualGlossaries) {
+      if (!memItem || !memItem.id) continue;
+      const cleanId = String(memItem.id).trim();
+      if (deletedBilingualGlossaryIds.has(cleanId)) continue;
+      if (!mergedMap.has(cleanId)) {
+        mergedMap.set(cleanId, memItem);
+        memoryHadExtra = true;
+      }
+    }
+  }
+  bilingualGlossaries = Array.from(mergedMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  if (memoryHadExtra) {
+    saveJsonFile(BILINGUAL_GLOSSARIES_FILE, bilingualGlossaries);
+    saveJsonFile(BILINGUAL_GLOSSARIES_BACKUP_FILE, bilingualGlossaries);
+  }
+  return bilingualGlossaries;
+}
+
 function sanitizeSvgToDataUrl(rawText: string): string | null {
   if (!rawText || typeof rawText !== 'string') return null;
   const cleaned = rawText
@@ -1151,6 +1209,12 @@ function formatGeminiErrorForUser(err: any, fallbackPrefix: string): { statusCod
       message: `${fallbackPrefix}: Các mô hình AI miễn phí đã chạm giới hạn lượt gọi trong ngày (429). Vui lòng đợi hạn mức đặt lại hoặc nâng cấp khóa Gemini API có bật thanh toán trong Settings > Secrets.`,
     };
   }
+  if (status === 503 || /UNAVAILABLE|high demand|overloaded|503/i.test(rawMsg)) {
+    return {
+      statusCode: 503,
+      message: `${fallbackPrefix}: Máy chủ AI đang có lượng truy cập cao tạm thời (503). Hệ thống đã tự thử chuyển mô hình dự phòng, vui lòng nhấn thử lại sau vài giây.`,
+    };
+  }
   if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(rawMsg)) {
     return {
       statusCode: 403,
@@ -1199,9 +1263,12 @@ async function generateWithFallback(
       if (!cleanConfig.thinkingConfig) {
         cleanConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
       }
+    } else {
+      // Non-Gemini-4 lite fallback models may reject Gemini-4 ThinkingLevel configs
+      delete cleanConfig.thinkingConfig;
     }
 
-    const maxAttempts = 2;
+    const maxAttempts = hasMoreFallbacks ? 2 : 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const response = await ai.models.generateContent({
@@ -1212,6 +1279,10 @@ async function generateWithFallback(
         return { response, modelName };
       } catch (modelErr: any) {
         lastError = modelErr;
+        const rawErrMsg = String(modelErr?.message || modelErr || '');
+        const errStatus = Number(modelErr?.status || modelErr?.code || 0);
+        const isHighDemand503 = errStatus === 503 || /UNAVAILABLE|high demand|overloaded|503/i.test(rawErrMsg);
+
         const cooldownMs = getQuotaCooldownMs(modelErr);
         if (cooldownMs !== null) {
           modelQuotaCooldownUntil.set(modelName, Date.now() + cooldownMs);
@@ -1222,8 +1293,17 @@ async function generateWithFallback(
           }
           break;
         }
+        if (isHighDemand503 && hasMoreFallbacks) {
+          // Put overloaded model on brief 45s cooldown and immediately route to healthy fallback model
+          modelQuotaCooldownUntil.set(modelName, Date.now() + 45_000);
+          console.info(
+            `[${logContext}] Model ${modelName} returned 503 UNAVAILABLE (high demand); switching immediately to fallback model.`
+          );
+          break;
+        }
         if (attempt < maxAttempts && isTransientGeminiError(modelErr)) {
-          await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
+          const jitter = Math.floor(Math.random() * 400);
+          await new Promise(resolve => setTimeout(resolve, 1100 * attempt + jitter));
           continue;
         }
         if (hasMoreFallbacks) {
@@ -5061,6 +5141,289 @@ YÊU CẦU CẤU TRÚC BẮT BUỘC:
     }
     deletedStemLessonIds.add(id);
     persistStemLessonsToDisk(all.filter(p => p.id !== id));
+    return res.json({ success: true, id });
+  });
+
+  // 20. Bilingual Informatics Glossary ("Song ngữ") Endpoints
+  const requireTeacherOrAdminForBilingual = (req: express.Request, res: express.Response): User | null => {
+    const authCheck = resolveAuthenticatedUser(req);
+    if (!authCheck.user) {
+      res.status(401).json({ error: 'Vui lòng đăng nhập tài khoản giáo viên hoặc quản trị để sử dụng chức năng Song ngữ.' });
+      return null;
+    }
+    if (authCheck.user.role !== 'admin' && authCheck.user.role !== 'teacher') {
+      res.status(403).json({ error: 'Chỉ tài khoản giáo viên hoặc quản trị mới có quyền sử dụng chức năng Song ngữ.' });
+      return null;
+    }
+    return authCheck.user;
+  };
+
+  app.post('/api/generate-bilingual-glossary', async (req, res) => {
+    const actor = requireTeacherOrAdminForBilingual(req, res);
+    if (!actor) return;
+
+    try {
+      const body = (req.body || {}) as Partial<BilingualGenerationOptions>;
+      const grade = String(body.grade || '').trim();
+      const topic = String(body.topic || '').trim();
+      const lessonTitle = String(body.lessonTitle || '').trim();
+      const includeAbbreviations = body.includeAbbreviations !== false;
+      const includeTextbookEnglish = body.includeTextbookEnglish !== false;
+      const includeKeyVocabulary = body.includeKeyVocabulary !== false;
+      const additionalInstructions = String(body.additionalInstructions || '').trim().slice(0, 1000);
+
+      if (!includeAbbreviations && !includeTextbookEnglish && !includeKeyVocabulary) {
+        return res.status(400).json({ error: 'Vui lòng chọn ít nhất một nhóm từ cần lọc (Từ viết tắt, Từ tiếng Anh trong bài, hoặc Từ khóa cần thiết).' });
+      }
+
+      const gradeTopics = CURRICULUM_DATA[grade];
+      if (!gradeTopics) {
+        return res.status(400).json({ error: 'Khối lớp không hợp lệ. Chỉ hỗ trợ SGK Tin học Lớp 10, Lớp 11, Lớp 12.' });
+      }
+
+      const topicLessons = gradeTopics[topic];
+      if (!Array.isArray(topicLessons) || topicLessons.length === 0) {
+        return res.status(400).json({ error: 'Chủ đề không thuộc danh mục SGK Tin học đã chọn.' });
+      }
+
+      if (!topicLessons.includes(lessonTitle)) {
+        return res.status(400).json({ error: 'Bài học không thuộc danh mục SGK Tin học đã chọn.' });
+      }
+
+      const isWholeTopic = lessonTitle === 'Tất cả các bài trong chủ đề';
+      const concreteLessons = isWholeTopic
+        ? topicLessons.filter(l => l !== 'Tất cả các bài trong chủ đề')
+        : [lessonTitle];
+
+      const refSnippets: string[] = [];
+      let combinedPages = '';
+      const pageList: string[] = [];
+
+      for (const lTitle of concreteLessons.slice(0, 8)) {
+        const ref = getLessonTextbookReference(grade, topic, lTitle);
+        if (ref) {
+          if (ref.pageRange) pageList.push(ref.pageRange);
+          const concepts = Array.isArray(ref.coreConcepts)
+            ? ref.coreConcepts.join('; ')
+            : String(ref.coreConcepts || '');
+          const facts = Array.isArray(ref.keyFacts)
+            ? (ref.keyFacts as string[]).slice(0, 6).join(' | ')
+            : String(ref.keyFacts || '').slice(0, 600);
+          refSnippets.push(`- ${lTitle} (${ref.pageRange || 'SGK'}): Khái niệm cốt lõi: ${concepts}. Kiến thức trọng tâm: ${facts}`);
+        } else {
+          refSnippets.push(`- ${lTitle}`);
+        }
+      }
+      combinedPages = pageList.length > 0 ? Array.from(new Set(pageList)).slice(0, 3).join(', ') : `SGK Tin học ${grade} (KNTT)`;
+
+      const requestedCategoryInstructions: string[] = [];
+      const allowedCategories = new Set<BilingualTermCategory>();
+      if (includeAbbreviations) {
+        allowedCategories.add('abbreviation');
+        requestedCategoryInstructions.push(
+          `- Nhóm "abbreviation" (Từ viết tắt tiếng Anh xuất hiện hoặc gắn với bài học, ví dụ: CPU, RAM, ROM, LAN, WAN, HTML, CSS, SQL, DBMS, URL, HTTP, DNS, AI, IoT, RGB, DPI, USB, OS, IDE...): BẮT BUỘC điền trường fullForm là từ tiếng Anh viết đầy đủ chính xác (ví dụ term: "CPU", fullForm: "Central Processing Unit").`
+        );
+      }
+      if (includeTextbookEnglish) {
+        allowedCategories.add('textbook_english');
+        requestedCategoryInstructions.push(
+          `- Nhóm "textbook_english" (Từ tiếng Anh, từ khóa câu lệnh, thẻ HTML/CSS, lệnh Python/SQL, tên phần mềm/thiết bị/menu có trực tiếp trong bài SGK, ví dụ: print, input, def, SELECT, PRIMARY KEY, <table>, Router, Switch, Pixel, Bit, Byte, Layer, Vector...): trường fullForm để chuỗi rỗng "" nếu không phải từ viết tắt.`
+        );
+      }
+      if (includeKeyVocabulary) {
+        allowedCategories.add('key_vocabulary');
+        requestedCategoryInstructions.push(
+          `- Nhóm "key_vocabulary" (Từ khóa tiếng Anh chuyên ngành Tin học cần thiết giúp học sinh học song ngữ hiểu sâu bài này, ví dụ: Algorithm, Variable, Database, Encryption, Cybersecurity, Network Topology, Machine Learning...): trường fullForm để chuỗi rỗng "" nếu không phải từ viết tắt.`
+        );
+      }
+
+      const targetCount = isWholeTopic ? '18 đến 24' : '14 đến 20';
+
+      const prompt = `Bạn là giáo viên Tin học THPT giàu kinh nghiệm giảng dạy song ngữ Anh - Việt theo bộ sách giáo khoa Tin học Kết nối tri thức với cuộc sống (GDPT 2018).
+
+NHIỆM VỤ:
+Lọc và biên soạn bảng thuật ngữ SONG NGỮ ANH - VIỆT bám sát nội dung bài học SGK Tin học sau:
+- Khối lớp: ${grade}
+- Chủ đề: ${topic}
+- Phạm vi: ${isWholeTopic ? `Toàn bộ chủ đề (${concreteLessons.join('; ')})` : lessonTitle}
+- Tư liệu tham chiếu SGK:
+${refSnippets.join('\n')}
+${additionalInstructions ? `- Yêu cầu bổ sung của giáo viên: ${additionalInstructions}` : ''}
+
+YÊU CẦU CÁC NHÓM TỪ CẦN LỌC (${targetCount} thuật ngữ quan trọng nhất, KHÔNG trùng lặp, ưu tiên các từ thực sự xuất hiện trong bài học SGK):
+${requestedCategoryInstructions.join('\n')}
+
+QUY ĐỊNH CHẤT LƯỢNG CHO TỪNG DÒNG KẾT QUẢ:
+1. term: Từ tiếng Anh hoặc từ viết tắt tiếng Anh chuẩn xác (viết hoa đúng chuẩn với từ viết tắt, đúng cú pháp với từ khóa lập trình/HTML/SQL).
+2. fullForm: Nếu là từ viết tắt (category = "abbreviation" hoặc cụm viết tắt), BẮT BUỘC ghi đầy đủ bằng tiếng Anh chuẩn (ví dụ: "HyperText Markup Language"). Nếu không phải từ viết tắt, trả về "".
+3. category: Chỉ chọn 1 trong các giá trị được yêu cầu: ${Array.from(allowedCategories).map(c => `"${c}"`).join(', ')}.
+4. vietnameseMeaning: Ý nghĩa khi dịch sang tiếng Việt chính xác theo thuật ngữ SGK Tin học THPT, ngắn gọn, dễ hiểu (có thể mở ngoặc giải thích ngắn gọn chức năng nếu cần).
+5. ipaPronunciation: Phiên âm quốc tế IPA chuẩn tiếng Anh (đặt trong dấu gạch chéo /.../, ví dụ: /ˌeɪtʃ.tiː.emˈel/ hoặc /ˈæl.ɡə.rɪ.ðəm/). Với từ viết tắt có fullForm, ghi IPA của từ viết tắt (và có thể kèm IPA từ đầy đủ nếu ngắn).
+6. vietnamesePhonetic: Cách đọc phiên âm mô phỏng bằng âm tiếng Việt dễ đọc cho học sinh phổ thông (ví dụ: "ây-ch ti-em-eo" hoặc "an-go-ri-đầm").
+7. simpleExampleEn: Một câu ví dụ tiếng Anh ĐƠN GIẢN, ngắn gọn (6–14 từ), sát ngữ cảnh bài học Tin học để học sinh dễ đọc và ghi nhớ.
+8. simpleExampleVi: Câu dịch nghĩa tiếng Việt tự nhiên tương ứng với simpleExampleEn.
+
+Hãy sắp xếp các thuật ngữ theo trình tự hợp lý: ưu tiên Từ viết tắt (abbreviation) trước, tiếp theo là Từ tiếng Anh trong bài (textbook_english), sau cùng là Từ khóa chuyên ngành cần thiết (key_vocabulary).
+Trả về JSON hợp lệ theo schema quy định.`;
+
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          terms: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                term: { type: Type.STRING },
+                fullForm: { type: Type.STRING },
+                category: { type: Type.STRING },
+                vietnameseMeaning: { type: Type.STRING },
+                ipaPronunciation: { type: Type.STRING },
+                vietnamesePhonetic: { type: Type.STRING },
+                simpleExampleEn: { type: Type.STRING },
+                simpleExampleVi: { type: Type.STRING },
+              },
+              required: [
+                'term',
+                'fullForm',
+                'category',
+                'vietnameseMeaning',
+                'ipaPronunciation',
+                'vietnamesePhonetic',
+                'simpleExampleEn',
+                'simpleExampleVi',
+              ],
+            },
+          },
+        },
+        required: ['terms'],
+      };
+
+      let normalizedTerms: BilingualGlossaryTerm[] = [];
+
+      try {
+        const aiResponse = await generateWithFallback(
+          prompt,
+          {
+            responseMimeType: 'application/json',
+            responseSchema,
+          },
+          DEFAULT_CANDIDATE_MODELS,
+          'Bilingual Glossary'
+        );
+
+        const rawText = String(aiResponse.response?.text || '').trim();
+        const cleanedJson = rawText
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```\s*$/i, '')
+          .trim();
+
+        const parsed = JSON.parse(cleanedJson || '{}') as { terms?: Array<Partial<BilingualGlossaryTerm>> };
+        const rawTerms = Array.isArray(parsed.terms) ? parsed.terms : [];
+
+        const seen = new Set<string>();
+        const fallbackCategory: BilingualTermCategory =
+          includeAbbreviations ? 'abbreviation' : includeTextbookEnglish ? 'textbook_english' : 'key_vocabulary';
+
+        for (const item of rawTerms) {
+          const term = String(item?.term || '').trim();
+          if (!term) continue;
+          const dedupeKey = term.toLowerCase();
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+
+          const rawCat = String(item?.category || '').trim() as BilingualTermCategory;
+          let category: BilingualTermCategory = allowedCategories.has(rawCat) ? rawCat : fallbackCategory;
+          const fullFormClean = String(item?.fullForm || '').trim();
+          if (fullFormClean && includeAbbreviations && rawCat !== 'textbook_english' && rawCat !== 'key_vocabulary') {
+            category = 'abbreviation';
+          }
+
+          normalizedTerms.push({
+            id: `term_${Date.now()}_${normalizedTerms.length + 1}`,
+            term,
+            fullForm: fullFormClean || undefined,
+            category,
+            vietnameseMeaning: String(item?.vietnameseMeaning || '').trim() || 'Thuật ngữ Tin học',
+            ipaPronunciation: String(item?.ipaPronunciation || '').trim() || `/${term.toLowerCase()}/`,
+            vietnamesePhonetic: String(item?.vietnamesePhonetic || '').trim() || term,
+            simpleExampleEn: String(item?.simpleExampleEn || '').trim() || `We learn about ${term} in this lesson.`,
+            simpleExampleVi: String(item?.simpleExampleVi || '').trim() || `Chúng ta tìm hiểu về ${term} trong bài học này.`,
+          });
+
+          if (normalizedTerms.length >= 30) break;
+        }
+      } catch (aiErr: any) {
+        console.warn(
+          '[Bilingual Glossary] Live Gemini models unavailable/busy; falling back to textbook-grounded glossary engine:',
+          aiErr?.message || aiErr
+        );
+      }
+
+      // Guaranteed zero-failure textbook-grounded fallback when live AI models hit 503 UNAVAILABLE or 429 quota
+      if (normalizedTerms.length === 0) {
+        const localFallback = buildLocalBilingualGlossary({
+          grade,
+          topic,
+          lessonTitle,
+          includeAbbreviations,
+          includeTextbookEnglish,
+          includeKeyVocabulary,
+        });
+        normalizedTerms = localFallback.terms;
+        if (!combinedPages && localFallback.textbookPages) {
+          combinedPages = localFallback.textbookPages;
+        }
+      }
+
+      const sheet: BilingualGlossarySheet = {
+        id: `bi_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        grade,
+        topic,
+        lessonTitle,
+        textbookPages: combinedPages,
+        createdAt: new Date().toISOString(),
+        createdBy: actor.id,
+        terms: normalizedTerms,
+      };
+
+      deletedBilingualGlossaryIds.delete(sheet.id);
+      const updated = [sheet, ...getSyncedBilingualGlossaries().filter(s => s.id !== sheet.id)].slice(0, 80);
+      persistBilingualGlossariesToDisk(updated);
+
+      return res.status(201).json(sheet);
+    } catch (err: any) {
+      console.error('Error generating bilingual glossary:', err);
+      const formatted = formatGeminiErrorForUser(err, 'Không thể tạo bảng thuật ngữ Song ngữ');
+      return res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  app.get('/api/bilingual-glossaries', (req, res) => {
+    const actor = requireTeacherOrAdminForBilingual(req, res);
+    if (!actor) return;
+    const all = getSyncedBilingualGlossaries();
+    if (actor.role === 'admin') {
+      return res.json(all);
+    }
+    return res.json(all.filter(item => !item.createdBy || item.createdBy === actor.id));
+  });
+
+  app.delete('/api/bilingual-glossaries/:id', (req, res) => {
+    const actor = requireTeacherOrAdminForBilingual(req, res);
+    if (!actor) return;
+    const id = String(req.params.id || '').trim();
+    if (!id || !/^[A-Za-z0-9_-]{3,80}$/.test(id)) {
+      return res.status(400).json({ error: 'Mã bảng từ vựng Song ngữ không hợp lệ.' });
+    }
+    const all = getSyncedBilingualGlossaries();
+    const target = all.find(item => item.id === id);
+    if (target && target.createdBy && target.createdBy !== actor.id && actor.role !== 'admin') {
+      return res.status(403).json({ error: 'Bạn không có quyền xóa bảng thuật ngữ này.' });
+    }
+    deletedBilingualGlossaryIds.add(id);
+    persistBilingualGlossariesToDisk(all.filter(item => item.id !== id));
     return res.json({ success: true, id });
   });
 
