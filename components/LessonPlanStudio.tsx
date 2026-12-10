@@ -67,7 +67,7 @@ const SAMPLE_APPENDIX_7_BAI_9_PLAN: LessonPlan5512 = {
   id: 'KHBD-PL7-BAI9',
   schoolName: 'TRƯỜNG THPT CHUYÊN / THPT ...',
   departmentName: 'TỔ: TOÁN - TIN HỌC',
-  teacherName: 'Thầy Mai Thanh Vũ',
+  teacherName: 'Mai Thanh Vũ',
   subject: 'Tin học',
   grade: 'Lớp 10',
   topic: 'Chủ đề 2: Mạng máy tính và Internet',
@@ -534,7 +534,7 @@ export const LessonPlanStudio: React.FC<Props> = ({
   const [schoolName, setSchoolName] = useState<string>('TRƯỜNG THPT ...');
   const [departmentName, setDepartmentName] = useState<string>('TỔ: TOÁN - TIN HỌC');
   const [teacherName, setTeacherName] = useState<string>(
-    currentUser?.fullName || 'Thầy Mai Thanh Vũ'
+    () => (currentUser?.fullName || 'Mai Thanh Vũ').replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim()
   );
 
   // CV 3456, An toàn mạng (Phụ lục 6-7) & CV 2422 checkboxes
@@ -1925,7 +1925,9 @@ export const LessonPlanStudio: React.FC<Props> = ({
                   <div className="font-bold uppercase">GIÁO VIÊN SOẠN BÀI</div>
                   <div className="italic text-slate-500 text-xs mt-0.5">(Ký và ghi rõ họ tên)</div>
                   <div className="h-14" />
-                  <div className="font-bold text-slate-900">{lessonPlan.teacherName}</div>
+                  <div className="font-bold text-slate-900">
+                    {(lessonPlan.teacherName || '').replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim()}
+                  </div>
                 </div>
               </div>
             </div>

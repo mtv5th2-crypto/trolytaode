@@ -19,6 +19,9 @@ export interface UnitCurriculumSpec {
   unitNumber: number;
   unitName: string;
   grade: string;
+  mcCompetency?: 'Nla' | 'Nlb' | 'Nlc' | 'Nld' | 'Nle';
+  tfCompetency?: 'Nla' | 'Nlb' | 'Nlc' | 'Nld' | 'Nle';
+  esCompetency?: 'Nla' | 'Nlb' | 'Nlc' | 'Nld' | 'Nle';
   outcomes: LearningOutcomeLevel;
 }
 
@@ -26,6 +29,9 @@ export interface MatrixRowItem {
   tt: number;
   topicName: string;
   unitName: string;
+  mcCompetency?: 'Nla' | 'Nlb' | 'Nlc' | 'Nld' | 'Nle';
+  tfCompetency?: 'Nla' | 'Nlb' | 'Nlc' | 'Nld' | 'Nle';
+  esCompetency?: 'Nla' | 'Nlb' | 'Nlc' | 'Nld' | 'Nle';
   outcomes: LearningOutcomeLevel;
   
   // TNKQ Nhiều lựa chọn (MC)
@@ -88,7 +94,9 @@ export interface ExamMatrixData {
   schoolYear: string;
   locationAndDate: string;
   examinerTitle: string;
+  examinerName?: string;
   leadTitle: string;
+  leadName?: string;
   
   rows: MatrixRowItem[];
   
@@ -115,6 +123,8 @@ export const CURRICULUM_SPECS_DATABASE: UnitCurriculumSpec[] = [
     unitNumber: 1,
     unitName: '1. Khái niệm cơ bản về hệ điều hành và phần mềm ứng dụng',
     grade: 'Lớp 11',
+    mcCompetency: 'Nla',
+    tfCompetency: 'Nld',
     outcomes: {
       knowledge: [
         'Trình bày được sơ lược lịch sử phát triển của hai hệ điều hành thông dụng cho PC, một hệ điều hành là phần mềm thương mại và hệ điều hành còn lại là phần mềm nguồn mở.',
@@ -136,6 +146,8 @@ export const CURRICULUM_SPECS_DATABASE: UnitCurriculumSpec[] = [
     unitNumber: 2,
     unitName: '2. Phần mềm nguồn mở, phần mềm chạy trên Internet',
     grade: 'Lớp 11',
+    mcCompetency: 'Nla',
+    esCompetency: 'Nld',
     outcomes: {
       knowledge: [
         'Nêu được vai trò của phần mềm nguồn mở và phần mềm thương mại đối với sự phát triển của ICT.',
@@ -147,8 +159,8 @@ export const CURRICULUM_SPECS_DATABASE: UnitCurriculumSpec[] = [
       ],
       application: [
         'Sử dụng được một số tiện ích có sẵn của hệ điều hành để nâng cao hiệu suất sử dụng máy tính.',
-        'Sử dụng được một vài chức năng cơ bản của một phần mềm soạn thảo văn bản, một phần mềm bảng tính và một phần mềm trình chiếu chạy trên Internet (Google Docs, Sheets, Slides).',
-        'Kích hoạt được một vài chức năng cơ bản của một phần mềm soạn thảo văn bản, một phần mềm bảng tính và một phần mềm trình chiếu chạy trên Internet.',
+        'Sử dụng được một vài chức năng cơ bản của một phần mềm soạn thảo văn bản, một phần mềm bảng tính và một phần mềm trình chiếu chạy trên Internet. Ví dụ các phần mềm trong gói Google Docs.',
+        'Kích hoạt được một vài chức năng cơ bản của một phần mềm soạn thảo văn bản, một phần mềm bảng tính và một phần mềm trình chiếu chạy trên Internet. Ví dụ các phần mềm trong gói Google Docs.',
       ],
     },
   },
@@ -156,16 +168,17 @@ export const CURRICULUM_SPECS_DATABASE: UnitCurriculumSpec[] = [
     topicNumber: 1,
     topicName: 'MÁY TÍNH VÀ XÃ HỘI TRI THỨC',
     unitNumber: 3,
-    unitName: '3. Những bộ phận chính bên trong máy tính',
+    unitName: '3. Những bộ phận chính bên trong máy tính.',
     grade: 'Lớp 11',
+    mcCompetency: 'Nld',
+    esCompetency: 'Nla',
     outcomes: {
       knowledge: [
         'Biết được thiết bị số cá nhân thông dụng thường có những gì.',
-        'Biết được một số tính năng cơ bản tiêu biểu của thiết bị số cá nhân.',
+        'Biết được một số tính năng cơ bản tiêu biểu của thiết bị số cá nhân thông dụng.',
       ],
       comprehension: [
         'Hiểu được một số tính năng của thiết bị số cá nhân.',
-        'Phân biệt được vai trò và cơ chế phối hợp của CPU, RAM, ROM, thiết bị lưu trữ và Bo mạch chủ.',
       ],
       application: [
         'Khởi động được một số thiết bị số thông dụng.',
@@ -177,16 +190,17 @@ export const CURRICULUM_SPECS_DATABASE: UnitCurriculumSpec[] = [
     topicNumber: 1,
     topicName: 'MÁY TÍNH VÀ XÃ HỘI TRI THỨC',
     unitNumber: 4,
-    unitName: '4. Chức năng và hoạt động của những thiết bị ngoại vi và thiết bị số thông dụng',
+    unitName: '4. Chức năng và hoạt động của những thiết bị ngoại vi và thiết bị số thông dụng.',
     grade: 'Lớp 11',
+    mcCompetency: 'Nla',
     outcomes: {
       knowledge: [
         'Biết được cách kết nối các bộ phận thân máy, bàn phím, chuột, màn hình của máy tính với nhau.',
       ],
       comprehension: [
         'Đọc hiểu được một số điểm chính trong tài liệu hướng dẫn về thiết bị số thông dụng.',
-        'Đọc hiểu được một số thông số cơ bản như kích thước màn hình, CPU, RAM, dung lượng lưu trữ, độ phân giải camera,... của các thiết bị số thông dụng (PC, máy tính bảng, điện thoại thông minh, tivi có khả năng kết nối Internet).',
-        'Giải thích được một số thông số cơ bản như kích thước màn hình, CPU, RAM, dung lượng lưu trữ, độ phân giải camera,... của các thiết bị số thông dụng.',
+        'Đọc hiểu được một số thông số cơ bản như kích thước màn hình, CPU, RAM, dung lượng lưu trữ, độ phân giải camera,... của các thiết bị số thông dụng. Ví dụ: PC, máy tính bảng, điện thoại thông minh, tivi có khả năng kết nối Internet,...',
+        'Giải thích được một số thông số cơ bản như kích thước màn hình, CPU, RAM, dung lượng lưu trữ, độ phân giải camera,... của các thiết bị số thông dụng. Ví dụ: PC, máy tính bảng, điện thoại thông minh, tivi có khả năng kết nối Internet,...',
       ],
       application: [
         'Thực hiện được một số những chỉ dẫn trong tài liệu hướng dẫn về thiết bị số thông dụng.',
@@ -200,10 +214,11 @@ export const CURRICULUM_SPECS_DATABASE: UnitCurriculumSpec[] = [
     unitNumber: 1,
     unitName: '1. Tìm kiếm và trao đổi thông tin trên mạng',
     grade: 'Lớp 11',
+    tfCompetency: 'Nld',
     outcomes: {
       knowledge: [
         'Nhận ra được các nhãn, thẻ để phân loại, đánh dấu trong email của một dịch vụ email cụ thể.',
-        'Biết cách phân loại và đánh dấu email.',
+        'Biết cách phân loại và đánh dấu các email.',
         'Kể tên được một số công cụ trực tuyến để lưu trữ và chia sẻ tệp tin.',
       ],
       comprehension: [
@@ -360,64 +375,132 @@ export const CURRICULUM_SPECS_DATABASE: UnitCurriculumSpec[] = [
     },
   },
 
-  // --- TIN HỌC 12 ---
+  // --- TIN HỌC 12 (Chuẩn theo mẫu TIN12_MATRAN_KTGK1.pdf) ---
   {
     topicNumber: 1,
-    topicName: 'MÁY TÍNH VÀ XÃ HỘI TRI THỨC (TRÍ TUỆ NHÂN TẠO)',
+    topicName: 'MÁY TÍNH VÀ XÃ HỘI TRI THỨC',
     unitNumber: 1,
-    unitName: '1. Giới thiệu Trí tuệ nhân tạo (AI)',
+    unitName: '1. Giới thiệu Trí tuệ nhân tạo',
     grade: 'Lớp 12',
+    mcCompetency: 'Nla',
+    tfCompetency: 'Nlc',
     outcomes: {
       knowledge: [
-        'Nêu được khái niệm Trí tuệ nhân tạo (AI) và lịch sử phát triển cơ bản.',
-        'Kể tên được một số ứng dụng tiêu biểu của AI trong đời sống hiện nay.',
+        'Giải thích được sơ lược về khái niệm Trí tuệ nhân tạo (AI – Artificial Intelligence).',
+        'Nêu được ví dụ minh hoạ cho một số ứng dụng điển hình của AI như điều khiển tự động, chẩn đoán bệnh, nhận dạng chữ viết tay, nhận dạng tiếng nói và khuôn mặt, trợ lí ảo,...',
+        'Chỉ ra được một số lĩnh vực của khoa học công nghệ và đời sống đã và đang phát triển mạnh mẽ dựa trên những thành tựu to lớn của AI.',
+        'Nêu được ví dụ để thấy một hệ thống AI có tri thức, có khả năng suy luận và khả năng học,...',
+        'Nêu được một cảnh báo về sự phát triển của AI trong tương lai.',
       ],
       comprehension: [
         'Phân biệt được AI hẹp (Narrow AI) và AI tổng quát (AGI).',
         'Giải thích được tác động tích cực và các thách thức về đạo đức, bảo mật của AI.',
       ],
       application: [
-        'Sử dụng được các công cụ AI trợ giúp học tập và làm việc có trách nhiệm.',
+        'Sử dụng các giải pháp công nghệ thông tin có ứng dụng trí tuệ nhân tạo một cách an toàn.',
       ],
     },
   },
   {
     topicNumber: 2,
-    topicName: 'MẠNG MÁY TÍNH VÀ INTERNET (MẠNG LAN & TCP/IP)',
+    topicName: 'MẠNG MÁY TÍNH VÀ INTERNET',
     unitNumber: 1,
-    unitName: '1. Giao thức mạng và Thiết bị mạng',
+    unitName: '1. Thiết bị và giao thức mạng',
     grade: 'Lớp 12',
+    mcCompetency: 'Nla',
+    tfCompetency: 'Nlc',
     outcomes: {
       knowledge: [
-        'Nêu được chức năng của các thiết bị mạng: Switch, Router, Access Point (AP), Modem.',
-        'Biết được vai trò của bộ giao thức TCP/IP và địa chỉ IP (IPv4, IPv6).',
+        'Nêu được chức năng chính của một số thiết bị mạng thông dụng. Ví dụ: Access Point, Switch, Modem.',
+        'Mô tả sơ lược được vai trò và chức năng của giao thức mạng nói chung và giao thức TCP/IP nói riêng.',
       ],
       comprehension: [
-        'Phân biệt được chức năng chuyển tiếp gói tin của Switch (tầng 2) và Router (tầng 3).',
-        'Hiểu cấu trúc địa chỉ IPv4 gồm NetID và HostID cùng Subnet Mask.',
+        'Hiểu được chức năng chính của một số thiết bị mạng thông dụng.',
       ],
       application: [
-        'Cấu hình được thông số mạng TCP/IP cơ bản cho máy tính hoặc thiết bị di động.',
+        'Kết nối được các thiết bị đó với PC.',
+      ],
+    },
+  },
+  {
+    topicNumber: 2,
+    topicName: 'MẠNG MÁY TÍNH VÀ INTERNET',
+    unitNumber: 2,
+    unitName: '2. Các chức năng mạng của hệ điều hành',
+    grade: 'Lớp 12',
+    mcCompetency: 'Nla',
+    tfCompetency: 'Nlc',
+    outcomes: {
+      knowledge: [
+        'Biết được các chức năng mạng của hệ điều hành.',
+      ],
+      comprehension: [
+        'Hiểu được các chức năng mạng của hệ điều hành.',
+      ],
+      application: [
+        'Sử dụng được các chức năng mạng của hệ điều hành để chia sẻ tài nguyên.',
       ],
     },
   },
   {
     topicNumber: 3,
-    topicName: 'ỨNG DỤNG TIN HỌC (THIẾT KẾ TRANG WEB HTML & CSS)',
+    topicName: 'ĐẠO ĐỨC, PHÁP LUẬT VÀ VĂN HÓA TRONG MÔI TRƯỜNG SỐ',
     unitNumber: 1,
-    unitName: '1. Ngôn ngữ đánh dấu siêu văn bản HTML và Định dạng CSS',
+    unitName: '1. Gìn giữ tính nhân văn trong thế giới ảo',
     grade: 'Lớp 12',
+    mcCompetency: 'Nlc',
+    tfCompetency: 'Nlc',
     outcomes: {
       knowledge: [
-        'Nêu được cấu trúc cơ bản của tệp HTML: <!DOCTYPE>, <html>, <head>, <body>.',
-        'Biết các thẻ định dạng văn bản, danh sách, bảng, liên kết, chèn hình ảnh.',
+        'Biết được các quy tắc ứng xử văn minh, nhân văn trong môi trường số.',
       ],
       comprehension: [
-        'Hiểu vai trò của CSS trong việc phân tách nội dung và định dạng hiển thị.',
-        'Giải thích được mô hình hộp (Box model: content, padding, border, margin).',
+        'Hiểu được ý nghĩa của việc giữ gìn tính nhân văn khi giao tiếp trên không gian mạng.',
       ],
       application: [
-        'Viết được trang web đơn giản bằng HTML kết hợp CSS bố cục đẹp mắt.',
+        'Phân tích được ưu và nhược điểm về giao tiếp trong thế giới ảo qua các ví dụ cụ thể.',
+        'Phân tích được tính nhân văn trong ứng xử ở một số tình huống tham gia thế giới ảo.',
+      ],
+    },
+  },
+  {
+    topicNumber: 4,
+    topicName: 'GIẢI QUYẾT VẤN ĐỀ VỚI SỰ TRỢ GIÚP CỦA MÁY TÍNH',
+    unitNumber: 1,
+    unitName: '1. Cấu trúc trang web dưới dạng HTML',
+    grade: 'Lớp 12',
+    mcCompetency: 'Nlc',
+    tfCompetency: 'Nlc',
+    outcomes: {
+      knowledge: [
+        'Biết được cấu trúc của một trang web dưới dạng HTML.',
+      ],
+      comprehension: [
+        'Hiểu và giải thích được cấu trúc của một trang web dưới dạng HTML.',
+      ],
+      application: [
+        'Sử dụng được các thẻ HTML để trình bày trang web: Định dạng văn bản, phông chữ, tạo liên kết, danh sách.',
+        'Đưa các tệp dữ liệu đa phương tiện vào trang web (Ví dụ: ảnh, âm thanh, video).',
+      ],
+    },
+  },
+  {
+    topicNumber: 4,
+    topicName: 'GIẢI QUYẾT VẤN ĐỀ VỚI SỰ TRỢ GIÚP CỦA MÁY TÍNH',
+    unitNumber: 2,
+    unitName: '2. Định dạng văn bản và bố cục trang web với CSS',
+    grade: 'Lớp 12',
+    mcCompetency: 'Nlc',
+    tfCompetency: 'Nlc',
+    outcomes: {
+      knowledge: [
+        'Biết được vai trò của CSS trong việc định dạng trang web tách biệt với nội dung HTML.',
+      ],
+      comprehension: [
+        'Giải thích được mô hình hộp (Box model: content, padding, border, margin) và bộ chọn CSS.',
+      ],
+      application: [
+        'Viết được trang web đơn giản bằng HTML kết hợp CSS.',
       ],
     },
   },
@@ -479,7 +562,9 @@ export function generateExamMatrixAndSpecification(
     schoolYear?: string;
     locationAndDate?: string;
     examinerTitle?: string;
+    examinerName?: string;
     leadTitle?: string;
+    leadName?: string;
   }
 ): ExamMatrixData {
   const mcQuestions = test.multipleChoiceQuestions || [];
@@ -685,6 +770,9 @@ export function generateExamMatrixAndSpecification(
       tt: currentTopicNumber,
       topicName: b.spec.topicName,
       unitName: b.spec.unitName,
+      mcCompetency: b.spec.mcCompetency,
+      tfCompetency: b.spec.tfCompetency,
+      esCompetency: b.spec.esCompetency,
       outcomes: b.spec.outcomes,
       mc: {
         knowledge: mcK,
@@ -778,15 +866,26 @@ export function generateExamMatrixAndSpecification(
   const currentDate = new Date();
   const defaultLocationDate = `Thới Sơn, ngày ${currentDate.getDate()} tháng ${currentDate.getMonth() + 1} năm ${currentDate.getFullYear()}`;
 
+  const rawYear = (customOptions?.schoolYear || '2026 - 2027').trim();
+  const formattedSchoolYear = /^NĂM\s*HỌC\s*:/i.test(rawYear)
+    ? rawYear.toUpperCase()
+    : `NĂM HỌC: ${rawYear}`;
+
+  const rawExaminerName = (customOptions?.examinerName || 'Mai Thanh Vũ')
+    .replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '')
+    .trim();
+
   return {
     schoolName: customOptions?.schoolName || 'TRƯỜNG THPT TỊNH BIÊN',
-    departmentName: customOptions?.departmentName || 'TỔ: TOÁN - TIN',
+    departmentName: customOptions?.departmentName || 'TỔ: TOÁN-TIN',
     examTitle: examHeaderTitle,
     subjectGrade: `MÔN: TIN HỌC KHỐI ${detectedGrade.replace('Lớp ', '')}`,
-    schoolYear: customOptions?.schoolYear || 'NĂM HỌC: 2026 - 2027',
+    schoolYear: formattedSchoolYear,
     locationAndDate: customOptions?.locationAndDate || defaultLocationDate,
-    examinerTitle: customOptions?.examinerTitle || 'GVBM: MAI THANH VŨ',
+    examinerTitle: customOptions?.examinerTitle || 'GVBM',
+    examinerName: rawExaminerName,
     leadTitle: customOptions?.leadTitle || 'TỔ PHÓ CHUYÊN MÔN',
+    leadName: customOptions?.leadName || '',
     rows: matrixRows,
     totals: {
       mc: { knowledge: sumMC_K, comprehension: sumMC_C, application: sumMC_A, total: sumMC_Total, points: sumMC_Points },
@@ -807,7 +906,8 @@ export function generateExamMatrixAndSpecification(
 export function formatQuestionSpecLabel(
   type: 'mc' | 'tf' | 'essay',
   indicesOrLabels: (number | string)[],
-  level: 'knowledge' | 'comprehension' | 'application'
+  level: 'knowledge' | 'comprehension' | 'application',
+  overrideCompetency?: 'Nla' | 'Nlb' | 'Nlc' | 'Nld' | 'Nle'
 ): string {
   if (!indicesOrLabels || indicesOrLabels.length === 0) return '';
   const count = indicesOrLabels.length;
@@ -815,21 +915,22 @@ export function formatQuestionSpecLabel(
   if (type === 'mc') {
     // 1MC (1) Nla hoặc 3MC (2,3,4) Nla
     const listStr = indicesOrLabels.join(',');
-    const suffix = level === 'application' ? 'Nld' : 'Nla';
+    const suffix = overrideCompetency || (level === 'application' ? 'Nld' : 'Nla');
     return `${count}MC\n(${listStr})\n${suffix}`;
   }
 
   if (type === 'tf') {
     // 1YN (4a) Nld hoặc 2YN (4b,4c) Nld
     const listStr = indicesOrLabels.join(',');
-    return `${count}YN\n(${listStr})\nNld`;
+    const suffix = overrideCompetency || 'Nld';
+    return `${count}YN\n(${listStr})\n${suffix}`;
   }
 
   if (type === 'essay') {
-    // 4ES (1) Nld hoặc 4ES (2) Nld
+    // 1ES (1) Nld hoặc 2ES (1,2) Nla
     const listStr = indicesOrLabels.join(',');
-    const suffix = level === 'application' ? 'Nla' : 'Nld';
-    return `4ES\n(${listStr})\n${suffix}`;
+    const suffix = overrideCompetency || (level === 'application' ? 'Nla' : 'Nld');
+    return `${count}ES\n(${listStr})\n${suffix}`;
   }
 
   return '';

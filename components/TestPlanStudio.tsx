@@ -211,6 +211,13 @@ function isCodeOrFormulaLine(rawLine: string): boolean {
   return false;
 }
 
+function stripTeacherHonorific(name?: string): string {
+  return String(name || '')
+    .trim()
+    .replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '')
+    .trim();
+}
+
 export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTestAsExam }) => {
   const grades = Object.keys(CURRICULUM_DATA);
   const [grade, setGrade] = useState<string>(grades[0] || 'Lớp 10');
@@ -219,7 +226,7 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
   // Administrative Metadata
   const [schoolName, setSchoolName] = useState<string>('TRƯỜNG THPT ........................');
   const [departmentName, setDepartmentName] = useState<string>('TỔ: TIN HỌC - CÔNG NGHỆ');
-  const [teacherName, setTeacherName] = useState<string>(currentUser?.fullName || 'Mai Thanh Vũ');
+  const [teacherName, setTeacherName] = useState<string>(() => stripTeacherHonorific(currentUser?.fullName) || 'Mai Thanh Vũ');
   const [schoolYear, setSchoolYear] = useState<string>('2026 - 2027');
   const [durationMinutes, setDurationMinutes] = useState<number>(45);
   const [examFormat, setExamFormat] = useState<string>(
@@ -2508,7 +2515,7 @@ export const TestPlanStudio: React.FC<Props> = ({ currentUser, onUseGeneratedTes
               <div className="font-bold uppercase">GIÁO VIÊN LẬP KẾ HOẠCH</div>
               <div className="text-xs italic text-slate-600">(Ký và ghi rõ họ tên)</div>
             </div>
-            <div className="font-bold text-slate-900">{teacherName}</div>
+            <div className="font-bold text-slate-900">{stripTeacherHonorific(teacherName)}</div>
           </div>
         </div>
       </div>

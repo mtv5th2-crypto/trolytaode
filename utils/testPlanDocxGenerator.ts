@@ -940,7 +940,7 @@ export async function generateTestPlanDocx(plan: TestPlanDocumentData): Promise<
                   alignment: AlignmentType.CENTER,
                   children: [
                     new TextRun({
-                      text: plan.teacherName || '',
+                      text: (plan.teacherName || '').replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim(),
                       bold: true,
                       font: 'Times New Roman',
                       size: 24,

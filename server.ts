@@ -1412,20 +1412,26 @@ const testSchema = {
     },
     trueFalseQuestions: {
       type: Type.ARRAY,
-      description: 'Danh sách các câu hỏi dạng Đúng/Sai. Mỗi câu hỏi gồm 1 tình huống và 4 nhận định.',
+      description: 'Danh sách các câu hỏi dạng Đúng/Sai. Mỗi câu hỏi BẮT BUỘC gồm 1 tình huống thực tiễn cụ thể trước rồi mới đưa ra 4 nhận định đánh giá tình huống đó.',
       items: {
         type: Type.OBJECT,
         properties: {
-          scenario: { type: Type.STRING, description: 'Tình huống hoặc đoạn văn bản làm cơ sở cho các nhận định.' },
+          scenario: {
+            type: Type.STRING,
+            description: 'Tình huống thực tiễn CỤ THỂ, CHI TIẾT (tối thiểu 2-4 câu văn: nêu rõ nhân vật/đối tượng cụ thể như bạn An, nhóm học sinh lớp 11A, quản trị viên, thư viện...; hoàn cảnh/bài toán thực tế đang gặp; dữ liệu, thông số kỹ thuật, lược đồ bảng CSDL hoặc đoạn mã nguồn cụ thể; và kết thúc bằng câu dẫn như "Từ tình huống trên, có các nhận định sau:"). TUYỆT ĐỐI KHÔNG viết câu dẫn cụt ngủn hay chung chung kiểu "Xét tính đúng sai của các phát biểu sau".',
+          },
           imageUrl: { type: Type.STRING, description: 'Hình ảnh hoặc sơ đồ minh họa cho tình huống nếu có.' },
           imageCaption: { type: Type.STRING, description: 'Chú thích hình ảnh tình huống nếu có.' },
           statements: {
             type: Type.ARRAY,
-            description: 'Danh sách gồm chính xác 4 nhận định về tình huống trên.',
+            description: 'Danh sách gồm chính xác 4 nhận định đánh giá trực tiếp tình huống cụ thể đã nêu ở trên.',
             items: {
               type: Type.OBJECT,
               properties: {
-                statement: { type: Type.STRING, description: 'Nội dung của nhận định.' },
+                statement: {
+                  type: Type.STRING,
+                  description: 'Nội dung nhận định gắn trực tiếp với nhân vật, dữ liệu, đoạn mã hoặc sự việc trong tình huống (scenario) để học sinh xác định Đúng hoặc Sai.',
+                },
                 answer: { type: Type.BOOLEAN, description: 'Đáp án cho nhận định (true cho Đúng, false cho Sai).' },
                 explanation: { type: Type.STRING, description: 'Giải thích ngắn gọn tại sao nhận định này là Đúng hoặc Sai.' },
                 textbookPage: { type: Type.STRING, description: 'Vị trí trang trong SGK Tin học chứa kiến thức nhận định này.' },
@@ -1509,6 +1515,137 @@ async function startServer() {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
+  const ensureScenarioTransition = (rawScenario: string): string => {
+    const clean = String(rawScenario || '').trim();
+    if (!clean) return clean;
+    if (/(?:nhận định|nhận xét|phát biểu|ý kiến)\s*(?:dưới đây|sau đây|như sau|sau)?\s*:?\s*$/i.test(clean)) {
+      return clean.endsWith(':') ? clean : `${clean}:`;
+    }
+    const base = /[.!?]$/.test(clean) ? clean : `${clean}.`;
+    return `${base} Từ tình huống trên, có các nhận định sau:`;
+  };
+
+  const isWeakTrueFalseScenario = (rawScenario: string): boolean => {
+    const text = String(rawScenario || '').trim();
+    if (!text) return true;
+    const hasRichBlock =
+      /```|<[a-zA-Z]+[^>]*>|\bdef\s+[a-zA-Z_]|SELECT\s+.+FROM|\([a-zA-Z0-9_]+,\s*[a-zA-Z0-9_]+/i.test(text);
+    const bodyWithoutTransition = text
+      .replace(/(?:từ tình huống trên|khi tìm hiểu tình huống trên|dựa vào[\s\S]{0,60})?,?\s*(?:hãy\s+)?(?:xét|xác định|có|dưới đây là|sau đây là)[\s\S]{0,80}(?:nhận định|nhận xét|phát biểu|ý kiến)[\s\S]*$/i, '')
+      .trim();
+    const sentenceCount = bodyWithoutTransition
+      .split(/[.!?;\n]+/)
+      .map(s => s.trim())
+      .filter(s => s.length > 10).length;
+
+    if (!hasRichBlock && bodyWithoutTransition.length < 110) return true;
+    if (!hasRichBlock && sentenceCount < 2 && bodyWithoutTransition.length < 150) return true;
+    if (
+      /^(?:xét|hãy\s+(?:xét|xác định|chọn)|cho\s+(?:các|những|4|bốn)?\s*(?:nhận định|phát biểu|ý kiến)|dưới đây là|sau đây là|trong bài\s*(?:học)?|về\s+kiến thức)/i.test(
+        text
+      ) &&
+      !hasRichBlock
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const upgradeWeakTrueFalseScenarios = async (
+    tfList: any[],
+    subjectContext: string,
+    preferredModel?: string
+  ): Promise<any[]> => {
+    if (!Array.isArray(tfList) || tfList.length === 0) return [];
+    const weakIndices: number[] = [];
+    tfList.forEach((tf, idx) => {
+      if (isWeakTrueFalseScenario(tf?.scenario)) {
+        weakIndices.push(idx);
+      }
+    });
+
+    if (weakIndices.length === 0) {
+      return tfList.map(tf => ({
+        ...tf,
+        scenario: ensureScenarioTransition(tf.scenario),
+      }));
+    }
+
+    try {
+      const itemsToUpgrade = weakIndices.map(idx => ({
+        index: idx,
+        currentScenario: tfList[idx]?.scenario || '',
+        statements: (tfList[idx]?.statements || []).map((s: any) => ({
+          statement: s?.statement || '',
+          answer: Boolean(s?.answer),
+        })),
+      }));
+
+      const upgradePrompt = `Bạn là chuyên gia khảo thí môn ${subjectContext} (GDPT 2018).
+Các câu hỏi Đúng/Sai dưới đây đang thiếu TÌNH HUỐNG THỰC TIỄN CỤ THỂ ở phần dẫn (chỉ viết chung chung hoặc quá ngắn).
+Nhiệm vụ: Viết lại phần "scenario" (và điều chỉnh nhẹ văn phong câu nhận định "statements" nếu cần để gắn chặt với tình huống nhưng GIỮ NGUYÊN tính Đúng/Sai "answer" và nội dung kiến thức cốt lõi) cho từng câu:
+- "scenario" BẮT BUỘC phải là một tình huống cụ thể dài 2-4 câu: có chủ thể/nhân vật cụ thể (ví dụ: bạn An, nhóm học sinh lớp 11A, thư viện trường, quản trị viên web...), nhiệm vụ/sự việc thực tế đang giải quyết, kèm dữ liệu/thông số/lược đồ/đoạn mã cụ thể làm căn cứ, rồi kết thúc bằng câu dẫn tự nhiên như "Từ tình huống trên, có các nhận định sau:".
+- 4 nhận định (a, b, c, d) phải trực tiếp phân tích hoặc đánh giá tình huống vừa nêu ở trên.
+
+DỮ LIỆU CẦN NÂNG CẤP:
+${JSON.stringify(itemsToUpgrade, null, 2)}
+
+Trả về JSON theo schema.`;
+
+      const modelsOrder = preferredModel
+        ? [preferredModel, ...DEFAULT_CANDIDATE_MODELS.filter(m => m !== preferredModel)]
+        : DEFAULT_CANDIDATE_MODELS;
+
+      const { response } = await generateWithFallback(
+        upgradePrompt,
+        {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                index: { type: Type.INTEGER },
+                scenario: { type: Type.STRING },
+                statements: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+              },
+              required: ['index', 'scenario'],
+            },
+          },
+          temperature: 0.25,
+        },
+        modelsOrder,
+        'UpgradeTFScenarios'
+      );
+
+      const upgraded = JSON.parse((response.text || '[]').trim());
+      if (Array.isArray(upgraded)) {
+        for (const up of upgraded) {
+          const idx = Number(up?.index);
+          if (Number.isInteger(idx) && tfList[idx] && String(up?.scenario || '').trim().length > 60) {
+            tfList[idx].scenario = ensureScenarioTransition(String(up.scenario).trim());
+            if (Array.isArray(up.statements) && Array.isArray(tfList[idx].statements)) {
+              tfList[idx].statements = tfList[idx].statements.map((st: any, sIdx: number) => ({
+                ...st,
+                statement: String(up.statements[sIdx] || '').trim() || st.statement,
+              }));
+            }
+          }
+        }
+      }
+    } catch (upgradeErr) {
+      console.warn('[UpgradeTFScenarios] Skipping optional scenario upgrade:', upgradeErr);
+    }
+
+    return tfList.map(tf => ({
+      ...tf,
+      scenario: ensureScenarioTransition(tf?.scenario || ''),
+    }));
+  };
+
   // AI Test Generation
   app.post('/api/generate-test', async (req, res) => {
     try {
@@ -1578,7 +1715,11 @@ Nhiệm vụ của bạn là tạo ra bộ câu hỏi kiểm tra/ôn tập bằn
    - **TUYỆT ĐỐI CẤM TỰ BỊA ĐẶT (ZERO HALLUCINATION):**
      + KHÔNG tự bịa ra khái niệm, thuật ngữ, tên phần mềm, phím tắt, thẻ HTML, thuộc tính CSS, hàm Python, câu lệnh SQL, số liệu thống kê, năm lịch sử hay trích dẫn số trang SGK không có thật.
      + Mọi ví dụ, đoạn mã nguồn, tình huống Đúng/Sai và đáp án gợi ý phải đơn giản, chuẩn xác 100% theo đúng SGK Kết nối tri thức với cuộc sống và CHỈ kiểm tra kiến thức cốt lõi của bài học tương ứng.
-     + Với câu hỏi **Đúng/Sai**: tình huống dẫn nhập (scenario) ngắn gọn, gần gũi với học sinh, và cả 4 nhận định (a, b, c, d) đều phải kiểm tra trực tiếp các ý cốt lõi của đúng bài học đó — KHÔNG cài cắm kiến thức ngoài bài để đánh đố.
+     + **QUY TẮC BẮT BUỘC ĐỐI VỚI CÂU HỎI ĐÚNG/SAI (RẤT QUAN TRỌNG):**
+       * Mỗi câu hỏi Đúng/Sai PHẢI có **1 TÌNH HUỐNG THỰC TIỄN CỤ THỂ (scenario)** đứng trước rồi mới đưa ra 4 nhận định (a, b, c, d) để xác định Đúng hay Sai.
+       * Phần "scenario" phải gồm **2 đến 4 câu văn hoàn chỉnh**: nêu rõ chủ thể/nhân vật cụ thể (ví dụ: bạn Minh, nhóm học sinh lớp 11A, câu lạc bộ Tin học, thư viện trường...), hoàn cảnh/nhiệm vụ đang thực hiện, kèm dữ liệu/thông số/lược đồ bảng CSDL/đoạn mã nguồn hoặc sự việc cụ thể làm căn cứ, rồi mới kết bằng câu chuyển tiếp (ví dụ: *"Khi tìm hiểu tình huống trên, có các nhận định sau:"*).
+       * ❌ TUYỆT ĐỐI CẤM viết "scenario" cụt ngủn, chung chung không có bối cảnh cụ thể kiểu: *"Xét tính đúng sai của các phát biểu sau về...", "Một học sinh đang học bài HTML.", "Cho các nhận định sau:"*.
+       * ✅ Cả 4 nhận định (a, b, c, d) đều phải bám sát nhân vật, dữ liệu và sự việc trong tình huống vừa nêu ở "scenario" và kiểm tra trực tiếp kiến thức cốt lõi của đúng bài học đó.
 
 2. **BÁM SÁT YÊU CẦU CẦN ĐẠT (YCCĐ) CỦA BỘ GIÁO DỤC VÀ ĐÀO TẠO & ĐÚNG CẤP ĐỘ NHẬN THỨC:**
    - Đo lường đúng Yêu cầu cần đạt (YCCĐ) của bài học, phân hóa đúng số lượng câu ở các mức độ Nhận biết (Biết), Thông hiểu (Hiểu), Vận dụng đã yêu cầu.
@@ -1625,7 +1766,7 @@ ${contentBlocksPrompt}
 Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
 `;
 
-      const { response } = await generateWithFallback(
+      const { response, modelName: testWinningModel } = await generateWithFallback(
         prompt,
         {
           responseMimeType: 'application/json',
@@ -1723,6 +1864,13 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema.
           }),
         };
       });
+
+      // Bảo đảm mọi câu hỏi Đúng/Sai đều có tình huống cụ thể trước khi đưa ra nhận định
+      testData.trueFalseQuestions = await upgradeWeakTrueFalseScenarios(
+        testData.trueFalseQuestions || [],
+        'Tin học THPT (SGK Kết nối tri thức)',
+        testWinningModel
+      );
 
       // Xáo trộn đáp án ngẫu nhiên và phân bổ đồng đều
       testData.multipleChoiceQuestions = randomizeTestAnswers(testData.multipleChoiceQuestions || []);
@@ -1949,7 +2097,10 @@ CẤU TRÚC ĐỀ THI BẮT BUỘC:
    - Đáp án đúng phân bổ ngẫu nhiên, đều giữa A, B, C, D.
    - Có giải thích (explanation) rõ ràng theo SGK Kết nối tri thức với cuộc sống cho mỗi câu.
 2. PHẦN II - Trắc nghiệm Đúng/Sai (trueFalseQuestions): Chính xác ${safeTF} câu theo đúng các chuyên đề trong ma trận ở trên (tuyệt đối KHÔNG có câu thuộc định hướng CS).
-   - Mỗi câu gồm 1 tình huống/ngữ cảnh thực tiễn (scenario) và CHÍNH XÁC 4 nhận định (statements) sắp xếp từ Biết -> Hiểu -> Vận dụng theo đúng YCCĐ.
+   - **BẮT BUỘC CÓ TÌNH HUỐNG CỤ THỂ TRƯỚC RỒI MỚI ĐƯA RA NHẬN ĐỊNH:**
+     + Trường "scenario" phải mô tả một tình huống thực tế cụ thể gồm **2–4 câu văn đầy đủ** (nêu rõ nhân vật/đơn vị cụ thể như nhóm học sinh, quản trị viên website, chủ trang trại, cán bộ kỹ thuật...; nhiệm vụ đang giải quyết; dữ liệu, thông số thiết bị, lược đồ bảng CSDL hoặc đoạn mã HTML/CSS cụ thể) và kết thúc bằng câu dẫn như *"Từ tình huống trên, có các nhận định sau:"*.
+     + ❌ TUYỆT ĐỐI KHÔNG viết "scenario" ngắn gọn chung chung kiểu *"Một gia đình lắp mạng Internet."*, *"Xét các nhận định sau:"* hay *"Một học sinh đang học về..."*.
+     + ✅ CHÍNH XÁC 4 nhận định (statements) a, b, c, d gắn trực tiếp với tình huống vừa nêu ở "scenario", sắp xếp từ Biết -> Hiểu -> Vận dụng theo đúng YCCĐ.
    - Phân bổ hợp lý giữa Đúng (true) và Sai (false), kèm giải thích cho từng nhận định.
 3. PHẦN III - Tự luận (essayQuestions): Trả về mảng rỗng [].
 
@@ -1998,7 +2149,7 @@ Trả về duy nhất đối tượng JSON tuân thủ nghiêm ngặt schema đ�
             .slice(0, 24)
             .join(' | ');
           const topUpPrompt = `
-Bổ sung thêm ĐÚNG ${missingMC} câu hỏi trắc nghiệm (multipleChoiceQuestions) và ĐÚNG ${missingTF} câu hỏi Đúng/Sai (trueFalseQuestions, mỗi câu 4 nhận định) cho đề thi TN THPT môn ${cleanSubject} (SGK Kết nối tri thức với cuộc sống, chuẩn YCCĐ Bộ GD&ĐT).
+Bổ sung thêm ĐÚNG ${missingMC} câu hỏi trắc nghiệm (multipleChoiceQuestions) và ĐÚNG ${missingTF} câu hỏi Đúng/Sai (trueFalseQuestions, mỗi câu PHẢI có tình huống thực tiễn cụ thể 2–4 câu kèm nhân vật/dữ liệu/mã nguồn/lược đồ rõ ràng trước rồi mới đưa ra 4 nhận định gắn với tình huống đó) cho đề thi TN THPT môn ${cleanSubject} (SGK Kết nối tri thức với cuộc sống, chuẩn YCCĐ Bộ GD&ĐT).
 ${topicsScopeSection ? `${topicsScopeSection}\n` : ''}
 - KHÔNG trùng lặp với các câu đã có: ${existingPreview}
 - TUYỆT ĐỐI KHÔNG ra câu hỏi theo định hướng Khoa học máy tính (CS) như học máy, tập huấn luyện/đánh giá, C++, đệ quy, phân hoạch mảng, thuật toán hay cấu trúc dữ liệu nâng cao.
@@ -2054,6 +2205,12 @@ Trả về JSON đúng schema.`;
           };
         });
       }
+
+      testData.trueFalseQuestions = await upgradeWeakTrueFalseScenarios(
+        testData.trueFalseQuestions || [],
+        `${cleanSubject} (TN THPT)`,
+        winningModel
+      );
 
       testData.trueFalseQuestions = (testData.trueFalseQuestions || []).map((tf: any) => {
         if (!isInformatics) return tf;
@@ -2451,7 +2608,7 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
       const periods = Number(options.periods) > 0 ? Number(options.periods) : 2;
       const schoolName = (options.schoolName || 'TRƯỜNG THPT ...').trim();
       const departmentName = (options.departmentName || 'TỔ: TIN HỌC').trim();
-      const teacherName = (options.teacherName || 'Thầy Mai Thanh Vũ').trim();
+      const teacherName = (options.teacherName || 'Mai Thanh Vũ').replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim();
       const textbookName = (options.textbookName || 'Kết nối tri thức với cuộc sống').trim();
 
       const textbookRef = getLessonTextbookReference(grade, topic, lessonTitle);

@@ -854,7 +854,14 @@ export async function generateEducationalPlanPL3Docx(
                 }),
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
-                  children: [new TextRun({ text: plan.teacherName || '', bold: true, font: 'Times New Roman', size: 24 })],
+                  children: [
+                    new TextRun({
+                      text: (plan.teacherName || '').replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim(),
+                      bold: true,
+                      font: 'Times New Roman',
+                      size: 24,
+                    }),
+                  ],
                 }),
               ],
             }),

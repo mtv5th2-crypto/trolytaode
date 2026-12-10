@@ -209,7 +209,9 @@ export const StemLessonStudio: React.FC<Props> = ({ currentUser }) => {
   // Form inputs — strictly bound to SGK Tin học 10, 11, 12 (Chủ đề hoặc Bài học), tên sản phẩm do App tự đề xuất
   const [schoolName, setSchoolName] = useState('TRƯỜNG THPT');
   const [departmentName, setDepartmentName] = useState('TỔ TIN HỌC');
-  const [teacherName, setTeacherName] = useState(currentUser?.fullName || 'Giáo viên bộ môn');
+  const [teacherName, setTeacherName] = useState(
+    () => (currentUser?.fullName || 'Giáo viên bộ môn').replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim()
+  );
   const [grade, setGrade] = useState<string>(STEM_PRESETS[2].grade);
   const [selectedTopic, setSelectedTopic] = useState<string>(STEM_PRESETS[2].topic);
   const [lessonTitle, setLessonTitle] = useState<string>(STEM_PRESETS[2].lessonTitle);
@@ -240,7 +242,7 @@ export const StemLessonStudio: React.FC<Props> = ({ currentUser }) => {
 
   useEffect(() => {
     if (currentUser?.fullName) {
-      setTeacherName(currentUser.fullName);
+      setTeacherName(currentUser.fullName.replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim());
     }
   }, [currentUser]);
 

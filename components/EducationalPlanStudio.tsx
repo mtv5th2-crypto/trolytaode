@@ -51,7 +51,9 @@ export const EducationalPlanStudio: React.FC<Props> = ({ currentUser, onOpenLess
   // Header metadata (Phụ lục 3 CV 5512)
   const [schoolName, setSchoolName] = useState<string>('TRƯỜNG THPT ........................');
   const [departmentName, setDepartmentName] = useState<string>('TỔ: TIN HỌC - CÔNG NGHỆ');
-  const [teacherName, setTeacherName] = useState<string>(currentUser?.fullName || 'Mai Thanh Vũ');
+  const [teacherName, setTeacherName] = useState<string>(
+    () => (currentUser?.fullName || 'Mai Thanh Vũ').replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim()
+  );
   const [schoolYear, setSchoolYear] = useState<string>('2026 - 2027');
   const [textbook, setTextbook] = useState<string>('Kết nối tri thức với cuộc sống');
 
@@ -1250,7 +1252,9 @@ export const EducationalPlanStudio: React.FC<Props> = ({ currentUser, onOpenLess
               <div className="font-bold uppercase">GIÁO VIÊN</div>
               <div className="text-xs italic text-slate-600">(Ký và ghi rõ họ tên)</div>
             </div>
-            <div className="font-bold text-slate-900">{teacherName}</div>
+            <div className="font-bold text-slate-900">
+              {teacherName.replace(/^(?:Thầy\s+giáo|Cô\s+giáo|Thầy|Cô)\s+/i, '').trim()}
+            </div>
           </div>
         </div>
       </div>

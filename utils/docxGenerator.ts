@@ -1,5 +1,5 @@
 
-import { Document, Packer, Paragraph, TextRun, ImageRun, AlignmentType, HeadingLevel, Table, TableRow, TableCell, WidthType, BorderStyle } from 'docx';
+import { Document, Packer, Paragraph, TextRun, ImageRun, AlignmentType, HeadingLevel, Table, TableRow, TableCell, WidthType, BorderStyle, PageOrientation, VerticalAlign, Header, PageNumber } from 'docx';
 import { Test } from '../types';
 import { cleanOptionText, TeacherExamVariant } from './examShuffle';
 import { generateExamMatrixAndSpecification, formatQuestionSpecLabel, ExamMatrixData } from './examMatrixData';
@@ -628,9 +628,9 @@ export const generateDocx = async (test: Test): Promise<Blob> => {
          }
      }
 
-     // --- MA TRẬN & BẢNG ĐẶC TẢ ĐỀ KIỂM TRA (CHƯƠNG TRÌNH GDPT 2018) ---
-     const matrixSections = buildExamMatrixDocxSections(test);
-     sections.push(...matrixSections);
+     // --- MA TRẬN & BẢNG ĐẶC TẢ ĐỀ KIỂM TRA (CHƯƠNG TRÌNH GDPT 2018 - A4 KHỔ NGANG) ---
+     const matrixData = generateExamMatrixAndSpecification(test, {});
+     const matrixLandscapeChildren = buildExamMatrixDocxSections(matrixData);
 
     const doc = new Document({
         styles: {
@@ -659,23 +659,104 @@ export const generateDocx = async (test: Test): Promise<Blob> => {
                 },
             },
         },
-        sections: [{
-            properties: {
-                page: {
-                    size: {
-                        width: 11906, // A4 width (twips)
-                        height: 16838, // A4 height (twips)
+        sections: [
+            {
+                properties: {
+                    page: {
+                        size: {
+                            width: 11906, // A4 width (twips)
+                            height: 16838, // A4 height (twips)
+                        },
+                        margin: {
+                            top: 851, // 1.5cm
+                            right: 851, // 1.5cm
+                            bottom: 851, // 1.5cm
+                            left: 1134, // 2.0cm (Chuẩn lề trái đóng ghim/in ấn)
+                        },
                     },
-                    margin: {
-                        top: 851, // 1.5cm
-                        right: 851, // 1.5cm
-                        bottom: 851, // 1.5cm
-                        left: 1134, // 2.0cm (Chuẩn lề trái đóng ghim/in ấn)
+                },
+                children: sections,
+            },
+            {
+                properties: {
+                    page: {
+                        size: {
+                            orientation: PageOrientation.LANDSCAPE,
+                            width: 11906,
+                            height: 16838,
+                        },
+                        margin: {
+                            top: 680, // ~1.2cm
+                            right: 567, // 1.0cm
+                            bottom: 680, // ~1.2cm
+                            left: 567, // 1.0cm
+                        },
+                    },
+                },
+                children: matrixLandscapeChildren,
+            },
+        ],
+    });
+
+    return await Packer.toBlob(doc);
+};
+
+/**
+ * Xuất riêng file Word (.docx) chỉ gồm Ma trận & Bảng đặc tả khổ ngang A4 theo mẫu chuẩn PDF
+ */
+export const generateExamMatrixDocx = async (data: ExamMatrixData): Promise<Blob> => {
+    const matrixLandscapeChildren = buildExamMatrixDocxSections(data);
+
+    const doc = new Document({
+        styles: {
+            default: {
+                document: {
+                    run: {
+                        font: "Times New Roman",
+                        size: 22,
                     },
                 },
             },
-            children: sections,
-        }],
+        },
+        sections: [
+            {
+                properties: {
+                    page: {
+                        size: {
+                            orientation: PageOrientation.LANDSCAPE,
+                            width: 11906,
+                            height: 16838,
+                        },
+                        margin: {
+                            top: 680,
+                            right: 567,
+                            bottom: 680,
+                            left: 567,
+                        },
+                        pageNumbers: {
+                            start: 1,
+                        },
+                    },
+                },
+                headers: {
+                    default: new Header({
+                        children: [
+                            new Paragraph({
+                                alignment: AlignmentType.CENTER,
+                                children: [
+                                    new TextRun({
+                                        children: [PageNumber.CURRENT],
+                                        font: "Times New Roman",
+                                        size: 20,
+                                    }),
+                                ],
+                            }),
+                        ],
+                    }),
+                },
+                children: matrixLandscapeChildren,
+            },
+        ],
     });
 
     return await Packer.toBlob(doc);
@@ -685,8 +766,7 @@ export const generateDocx = async (test: Test): Promise<Blob> => {
  * Tạo các phần tử Word (docx) cho MA TRẬN VÀ BẢNG ĐẶC TẢ ĐỀ KIỂM TRA CHUẨN GDPT 2018
  * Tuân thủ cấu trúc bảng, tỷ lệ điểm và mã số câu hỏi theo mẫu văn bản của Bộ GD&ĐT
  */
-function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
-    const data = generateExamMatrixAndSpecification(test, {});
+function buildExamMatrixDocxSections(data: ExamMatrixData): (Paragraph | Table)[] {
     const elements: (Paragraph | Table)[] = [];
 
     const borderless = {
@@ -699,59 +779,92 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
     };
 
     const cellBorder = {
-        top: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
-        bottom: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
-        left: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
-        right: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
+        top: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
+        bottom: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
+        left: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
+        right: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
     };
 
-    const createDocxCell = (
+    const formatDecimalVi = (num: number, digits = 1): string => {
+        const val = Number(num || 0);
+        if (digits === 0) return String(Math.round(val));
+        return val.toFixed(digits).replace('.', ',');
+    };
+
+    const makeCell = (
         content: string | Paragraph | (string | Paragraph)[],
-        widthPct: number,
-        isBold = false,
-        align: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.CENTER,
-        fontSize = 18
+        opts: {
+            widthDxa?: number;
+            bold?: boolean;
+            align?: (typeof AlignmentType)[keyof typeof AlignmentType];
+            vAlign?: (typeof VerticalAlign)[keyof typeof VerticalAlign];
+            size?: number;
+            colSpan?: number;
+            rowSpan?: number;
+        } = {}
     ): TableCell => {
+        const {
+            widthDxa,
+            bold = false,
+            align = AlignmentType.CENTER,
+            vAlign = VerticalAlign.CENTER,
+            size = 19,
+            colSpan,
+            rowSpan,
+        } = opts;
+
         let paragraphs: Paragraph[] = [];
         if (Array.isArray(content)) {
-            paragraphs = content.map(item => {
-                if (typeof item === 'string') {
-                    return new Paragraph({
-                        children: [new TextRun({ text: item, bold: isBold, size: fontSize })],
-                        alignment: align,
-                    });
-                }
-                return item;
-            });
+            paragraphs = content.map(item =>
+                typeof item === 'string'
+                    ? new Paragraph({
+                          children: [new TextRun({ text: item, font: "Times New Roman", bold, size })],
+                          alignment: align,
+                          spacing: { before: 15, after: 15 },
+                      })
+                    : item
+            );
         } else if (typeof content === 'string') {
             const lines = content.split('\n');
-            paragraphs = lines.map(line => new Paragraph({
-                children: [new TextRun({ text: line, bold: isBold, size: fontSize })],
-                alignment: align,
-            }));
+            paragraphs = lines.map(
+                line =>
+                    new Paragraph({
+                        children: [new TextRun({ text: line, font: "Times New Roman", bold, size })],
+                        alignment: align,
+                        spacing: { before: 10, after: 10 },
+                    })
+            );
         } else {
             paragraphs = [content];
         }
 
         return new TableCell({
             children: paragraphs.length > 0 ? paragraphs : [new Paragraph({ text: "" })],
-            width: { size: widthPct, type: WidthType.PERCENTAGE },
+            width: widthDxa ? { size: widthDxa, type: WidthType.DXA } : undefined,
+            verticalAlign: vAlign,
+            columnSpan: colSpan,
+            rowSpan: rowSpan,
             borders: cellBorder,
-            margins: { top: 60, bottom: 60, left: 90, right: 90 },
+            margins: { top: 45, bottom: 45, left: 45, right: 45 },
         });
     };
 
-    // =========================================================================
-    // 1. MA TRẬN ĐỀ KIỂM TRA (Trang mới)
-    // =========================================================================
-    elements.push(
-        new Paragraph({
-            children: [new TextRun({ text: "" })],
-            pageBreakBefore: true,
-        })
-    );
+    // Chiều rộng khả dụng A4 ngang (16838 - 567*2 = 15704 twips)
+    const LANDSCAPE_TABLE_WIDTH = 15704;
+    const matrixColWidths = [460, 1640, 2350, 610, 610, 680, 610, 610, 680, 610, 610, 680, 610, 610, 680, 650, 650, 740, 1614];
+    const specColWidths = [450, 1550, 1850, 4154, 630, 630, 680, 630, 630, 680, 580, 580, 640, 660, 660, 700];
 
-    // Tiêu đề đầu trang Ma trận
+    const topicMap = new Map<string, number>();
+    data.rows.forEach(r => {
+        topicMap.set(r.topicName, (topicMap.get(r.topicName) || 0) + 1);
+    });
+    const t = data.totals;
+    const totalPointsDenom = t.totalPointsByLevel.total > 0 ? t.totalPointsByLevel.total : 10;
+    const specTitle = data.examTitle.replace('MA TRẬN', 'BẢNG ĐẶC TẢ');
+
+    // =========================================================================
+    // 1. MA TRẬN ĐỀ KIỂM TRA (Chuẩn mẫu 19 cột theo PDF đính kèm)
+    // =========================================================================
     const matrixHeaderTable = new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         borders: borderless,
@@ -759,33 +872,33 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
             new TableRow({
                 children: [
                     new TableCell({
-                        width: { size: 45, type: WidthType.PERCENTAGE },
+                        width: { size: 40, type: WidthType.PERCENTAGE },
                         borders: borderless,
                         children: [
                             new Paragraph({
-                                children: [new TextRun({ text: data.schoolName, bold: true, size: 20 })],
+                                children: [new TextRun({ text: data.schoolName, font: "Times New Roman", size: 22 })],
                                 alignment: AlignmentType.CENTER,
                             }),
                             new Paragraph({
-                                children: [new TextRun({ text: data.departmentName, bold: true, size: 20 })],
+                                children: [new TextRun({ text: data.departmentName, font: "Times New Roman", bold: true, size: 22 })],
                                 alignment: AlignmentType.CENTER,
                             }),
                         ],
                     }),
                     new TableCell({
-                        width: { size: 55, type: WidthType.PERCENTAGE },
+                        width: { size: 60, type: WidthType.PERCENTAGE },
                         borders: borderless,
                         children: [
                             new Paragraph({
-                                children: [new TextRun({ text: "MA TRẬN ĐỀ KIỂM TRA", bold: true, size: 22 })],
+                                children: [new TextRun({ text: data.examTitle, font: "Times New Roman", bold: true, size: 23 })],
                                 alignment: AlignmentType.CENTER,
                             }),
                             new Paragraph({
-                                children: [new TextRun({ text: `MÔN: ${data.subjectGrade}`, bold: true, size: 20 })],
+                                children: [new TextRun({ text: data.subjectGrade, font: "Times New Roman", bold: true, size: 22 })],
                                 alignment: AlignmentType.CENTER,
                             }),
                             new Paragraph({
-                                children: [new TextRun({ text: `NĂM HỌC: ${data.schoolYear}`, bold: true, size: 18 })],
+                                children: [new TextRun({ text: data.schoolYear, font: "Times New Roman", bold: true, size: 22 })],
                                 alignment: AlignmentType.CENTER,
                             }),
                         ],
@@ -795,105 +908,164 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
         ],
     });
     elements.push(matrixHeaderTable);
-    elements.push(new Paragraph({ text: "", spacing: { after: 140 } }));
+    elements.push(new Paragraph({ text: "", spacing: { after: 120 } }));
 
-    // Bảng Ma trận
-    const matrixRows: TableRow[] = [];
-
-    // Header 1: Nhóm cột chính
-    matrixRows.push(
+    const matrixRows: TableRow[] = [
+        // Row 1
         new TableRow({
+            tableHeader: true,
             children: [
-                createDocxCell("TT", 4, true, AlignmentType.CENTER, 17),
-                createDocxCell("Chủ đề / Chương", 12, true, AlignmentType.CENTER, 17),
-                createDocxCell("Nội dung / đơn vị kiến thức", 16, true, AlignmentType.CENTER, 17),
-                createDocxCell("Nhiều lựa chọn\n(Biết - Hiểu - Vận dụng)", 12, true, AlignmentType.CENTER, 16),
-                createDocxCell('"Đúng – Sai"\n(Biết - Hiểu - Vận dụng)', 12, true, AlignmentType.CENTER, 16),
-                createDocxCell("Trả lời ngắn\n(Biết - Hiểu - VD)", 9, true, AlignmentType.CENTER, 16),
-                createDocxCell("Tự luận\n(Biết - Hiểu - VD)", 10, true, AlignmentType.CENTER, 16),
-                createDocxCell("Tổng\n(Biết - Hiểu - VD)", 14, true, AlignmentType.CENTER, 16),
-                createDocxCell("Tỉ lệ % điểm", 11, true, AlignmentType.CENTER, 16),
+                makeCell("TT", { widthDxa: 460, rowSpan: 4, bold: true }),
+                makeCell("Chủ đề/\nChương", { widthDxa: 1640, rowSpan: 4, bold: true }),
+                makeCell("Nội dung/\nđơn vị kiến\nthức", { widthDxa: 2350, rowSpan: 4, bold: true }),
+                makeCell("Mức độ đánh giá", { widthDxa: 7600, colSpan: 12, bold: true }),
+                makeCell("Tổng", { widthDxa: 2040, colSpan: 3, rowSpan: 2, bold: true }),
+                makeCell("Tỉ lệ\n%\nđiểm", { widthDxa: 1614, rowSpan: 4, bold: true }),
             ],
-        })
-    );
+        }),
+        // Row 2
+        new TableRow({
+            tableHeader: true,
+            children: [
+                makeCell("TNKQ", { widthDxa: 5700, colSpan: 9, bold: true }),
+                makeCell("Tự luận", { widthDxa: 1900, colSpan: 3, bold: true }),
+            ],
+        }),
+        // Row 3
+        new TableRow({
+            tableHeader: true,
+            children: [
+                makeCell("Nhiều lựa chọn", { widthDxa: 1900, colSpan: 3, bold: true, size: 18 }),
+                makeCell("“Đúng – Sai”", { widthDxa: 1900, colSpan: 3, bold: true, size: 18 }),
+                makeCell("Trả lời ngắn", { widthDxa: 1900, colSpan: 3, bold: true, size: 18 }),
+                makeCell("Biết", { widthDxa: 610, rowSpan: 2, bold: true, size: 18 }),
+                makeCell("Hiểu", { widthDxa: 610, rowSpan: 2, bold: true, size: 18 }),
+                makeCell("Vận\ndụng", { widthDxa: 680, rowSpan: 2, bold: true, size: 18 }),
+                makeCell("Biết", { widthDxa: 650, rowSpan: 2, bold: true, size: 18 }),
+                makeCell("Hiểu", { widthDxa: 650, rowSpan: 2, bold: true, size: 18 }),
+                makeCell("Vận\ndụng", { widthDxa: 740, rowSpan: 2, bold: true, size: 18 }),
+            ],
+        }),
+        // Row 4
+        new TableRow({
+            tableHeader: true,
+            children: [
+                makeCell("Biết", { widthDxa: 610, bold: true, size: 18 }),
+                makeCell("Hiểu", { widthDxa: 610, bold: true, size: 18 }),
+                makeCell("Vận\ndụng", { widthDxa: 680, bold: true, size: 18 }),
+                makeCell("Biết", { widthDxa: 610, bold: true, size: 18 }),
+                makeCell("Hiểu", { widthDxa: 610, bold: true, size: 18 }),
+                makeCell("Vận\ndụng", { widthDxa: 680, bold: true, size: 18 }),
+                makeCell("Biết", { widthDxa: 610, bold: true, size: 18 }),
+                makeCell("Hiểu", { widthDxa: 610, bold: true, size: 18 }),
+                makeCell("Vận\ndụng", { widthDxa: 680, bold: true, size: 18 }),
+            ],
+        }),
+    ];
 
-    // Dữ liệu các dòng ma trận
+    const renderedMatrixTopics = new Set<string>();
     data.rows.forEach(r => {
-        const mcText = `${r.mc.knowledge || '-'} | ${r.mc.comprehension || '-'} | ${r.mc.application || '-'}`;
-        const tfText = `${r.tf.knowledge || '-'} | ${r.tf.comprehension || '-'} | ${r.tf.application || '-'}`;
-        const shortText = `${r.shortAnswer.knowledge || '-'} | ${r.shortAnswer.comprehension || '-'} | ${r.shortAnswer.application || '-'}`;
-        const essayText = `${r.essay.knowledge || '-'} | ${r.essay.comprehension || '-'} | ${r.essay.application || '-'}`;
-        const totalText = `${r.totalByLevel.knowledge || '-'} | ${r.totalByLevel.comprehension || '-'} | ${r.totalByLevel.application || '-'}`;
-        const scoreText = `${r.percentage}%\n(${r.totalPoints.toFixed(1).replace('.', ',')} đ)`;
+        const isFirst = !renderedMatrixTopics.has(r.topicName);
+        if (isFirst) renderedMatrixTopics.add(r.topicName);
+        const span = topicMap.get(r.topicName) || 1;
 
-        matrixRows.push(
-            new TableRow({
-                children: [
-                    createDocxCell(String(r.tt), 4, false, AlignmentType.CENTER, 17),
-                    createDocxCell(r.topicName, 12, true, AlignmentType.CENTER, 16),
-                    createDocxCell(r.unitName, 16, false, AlignmentType.LEFT, 16),
-                    createDocxCell(mcText, 12, false, AlignmentType.CENTER, 16),
-                    createDocxCell(tfText, 12, false, AlignmentType.CENTER, 16),
-                    createDocxCell(shortText, 9, false, AlignmentType.CENTER, 16),
-                    createDocxCell(essayText, 10, false, AlignmentType.CENTER, 16),
-                    createDocxCell(totalText, 14, true, AlignmentType.CENTER, 16),
-                    createDocxCell(scoreText, 11, true, AlignmentType.CENTER, 16),
-                ],
-            })
+        const rowCells: TableCell[] = [];
+        if (isFirst) {
+            rowCells.push(makeCell(String(r.tt), { widthDxa: 460, rowSpan: span, size: 19 }));
+            rowCells.push(makeCell(r.topicName.toUpperCase(), { widthDxa: 1640, rowSpan: span, bold: true, size: 18 }));
+        }
+        rowCells.push(
+            makeCell(r.unitName, { widthDxa: 2350, align: AlignmentType.CENTER, size: 18 }),
+            makeCell(r.mc.knowledge ? String(r.mc.knowledge) : '', { widthDxa: 610 }),
+            makeCell(r.mc.comprehension ? String(r.mc.comprehension) : '', { widthDxa: 610 }),
+            makeCell(r.mc.application ? String(r.mc.application) : '', { widthDxa: 680 }),
+            makeCell(r.tf.knowledge ? String(r.tf.knowledge) : '', { widthDxa: 610 }),
+            makeCell(r.tf.comprehension ? String(r.tf.comprehension) : '', { widthDxa: 610 }),
+            makeCell(r.tf.application ? String(r.tf.application) : '', { widthDxa: 680 }),
+            makeCell(r.shortAnswer.knowledge ? String(r.shortAnswer.knowledge) : '', { widthDxa: 610 }),
+            makeCell(r.shortAnswer.comprehension ? String(r.shortAnswer.comprehension) : '', { widthDxa: 610 }),
+            makeCell(r.shortAnswer.application ? String(r.shortAnswer.application) : '', { widthDxa: 680 }),
+            makeCell(r.essay.knowledge ? String(r.essay.knowledge) : '', { widthDxa: 610 }),
+            makeCell(r.essay.comprehension ? String(r.essay.comprehension) : '', { widthDxa: 610 }),
+            makeCell(r.essay.application ? String(r.essay.application) : '', { widthDxa: 680 }),
+            makeCell(r.totalByLevel.knowledge ? String(r.totalByLevel.knowledge) : '', { widthDxa: 650 }),
+            makeCell(r.totalByLevel.comprehension ? String(r.totalByLevel.comprehension) : '', { widthDxa: 650 }),
+            makeCell(r.totalByLevel.application ? String(r.totalByLevel.application) : '', { widthDxa: 740 }),
+            makeCell(`${r.percentage}%\n(${formatDecimalVi(r.totalPoints, 1)} điểm)`, { widthDxa: 1614, size: 18 })
         );
+
+        matrixRows.push(new TableRow({ children: rowCells }));
     });
 
-    // Dòng tổng kết Ma trận: Tổng số câu và ý
-    const t = data.totals;
+    // Summary 1: Tổng số câu và ý
     matrixRows.push(
         new TableRow({
             children: [
-                createDocxCell("Tổng số câu và ý", 32, true, AlignmentType.RIGHT, 17),
-                createDocxCell(`${t.mc.knowledge} | ${t.mc.comprehension} | ${t.mc.application}`, 12, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.tf.knowledge} | ${t.tf.comprehension} | ${t.tf.application}`, 12, true, AlignmentType.CENTER, 16),
-                createDocxCell("0 | 0 | 0", 9, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.essay.knowledge} | ${t.essay.comprehension} | ${t.essay.application}`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.grandTotalByLevel.knowledge} | ${t.grandTotalByLevel.comprehension} | ${t.grandTotalByLevel.application}`, 14, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.grandTotalByLevel.total} câu/ý`, 11, true, AlignmentType.CENTER, 16),
+                makeCell("Tổng số câu và ý", { widthDxa: 4450, colSpan: 3, align: AlignmentType.CENTER }),
+                makeCell(String(t.mc.knowledge), { widthDxa: 610 }),
+                makeCell(String(t.mc.comprehension), { widthDxa: 610 }),
+                makeCell(String(t.mc.application), { widthDxa: 680 }),
+                makeCell(String(t.tf.knowledge), { widthDxa: 610 }),
+                makeCell(String(t.tf.comprehension), { widthDxa: 610 }),
+                makeCell(String(t.tf.application), { widthDxa: 680 }),
+                makeCell(String(t.shortAnswer.knowledge), { widthDxa: 610 }),
+                makeCell(String(t.shortAnswer.comprehension), { widthDxa: 610 }),
+                makeCell(String(t.shortAnswer.application), { widthDxa: 680 }),
+                makeCell(String(t.essay.knowledge), { widthDxa: 610 }),
+                makeCell(String(t.essay.comprehension), { widthDxa: 610 }),
+                makeCell(String(t.essay.application), { widthDxa: 680 }),
+                makeCell(String(t.grandTotalByLevel.knowledge), { widthDxa: 650 }),
+                makeCell(String(t.grandTotalByLevel.comprehension), { widthDxa: 650 }),
+                makeCell(String(t.grandTotalByLevel.application), { widthDxa: 740 }),
+                makeCell(String(t.grandTotalByLevel.total), { widthDxa: 1614 }),
             ],
         })
     );
 
-    // Dòng tổng kết Ma trận: Tổng số điểm
+    // Summary 2: Tổng số điểm
     matrixRows.push(
         new TableRow({
             children: [
-                createDocxCell("Tổng số điểm", 32, true, AlignmentType.RIGHT, 17),
-                createDocxCell(`${t.mc.points.toFixed(1).replace('.', ',')} đ`, 12, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.tf.points.toFixed(1).replace('.', ',')} đ`, 12, true, AlignmentType.CENTER, 16),
-                createDocxCell("0,0 đ", 9, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.essay.points.toFixed(1).replace('.', ',')} đ`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.totalPointsByLevel.knowledge.toFixed(1).replace('.', ',')} | ${t.totalPointsByLevel.comprehension.toFixed(1).replace('.', ',')} | ${t.totalPointsByLevel.application.toFixed(1).replace('.', ',')}`, 14, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.totalPointsByLevel.total.toFixed(0)} điểm`, 11, true, AlignmentType.CENTER, 16),
+                makeCell("Tổng số điểm", { widthDxa: 4450, colSpan: 3, align: AlignmentType.CENTER }),
+                makeCell(formatDecimalVi(t.mc.points, 1), { widthDxa: 1900, colSpan: 3 }),
+                makeCell(formatDecimalVi(t.tf.points, 1), { widthDxa: 1900, colSpan: 3 }),
+                makeCell("0", { widthDxa: 1900, colSpan: 3 }),
+                makeCell(t.essay.points > 0 ? formatDecimalVi(t.essay.points, 1) : "0", { widthDxa: 1900, colSpan: 3 }),
+                makeCell(formatDecimalVi(t.totalPointsByLevel.knowledge, 1), { widthDxa: 650 }),
+                makeCell(formatDecimalVi(t.totalPointsByLevel.comprehension, 1), { widthDxa: 650 }),
+                makeCell(formatDecimalVi(t.totalPointsByLevel.application, 1), { widthDxa: 740 }),
+                makeCell(formatDecimalVi(t.totalPointsByLevel.total, 0), { widthDxa: 1614 }),
             ],
         })
     );
 
-    // Dòng tổng kết Ma trận: Tỉ lệ %
+    // Summary 3: Tỉ lệ %
     matrixRows.push(
         new TableRow({
             children: [
-                createDocxCell("Tỉ lệ %", 32, true, AlignmentType.RIGHT, 17),
-                createDocxCell(`${Math.round((t.mc.points / t.totalPointsByLevel.total) * 100)}%`, 12, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${Math.round((t.tf.points / t.totalPointsByLevel.total) * 100)}%`, 12, true, AlignmentType.CENTER, 16),
-                createDocxCell("0%", 9, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${Math.round((t.essay.points / t.totalPointsByLevel.total) * 100)}%`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.percentageByLevel.knowledge}% | ${t.percentageByLevel.comprehension}% | ${t.percentageByLevel.application}%`, 14, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.percentageByLevel.total}%`, 11, true, AlignmentType.CENTER, 16),
+                makeCell("Tỉ lệ %", { widthDxa: 4450, colSpan: 3, align: AlignmentType.CENTER }),
+                makeCell(String(Math.round((t.mc.points / totalPointsDenom) * 100)), { widthDxa: 1900, colSpan: 3 }),
+                makeCell(String(Math.round((t.tf.points / totalPointsDenom) * 100)), { widthDxa: 1900, colSpan: 3 }),
+                makeCell("0", { widthDxa: 1900, colSpan: 3 }),
+                makeCell(String(Math.round((t.essay.points / totalPointsDenom) * 100)), { widthDxa: 1900, colSpan: 3 }),
+                makeCell(String(t.percentageByLevel.knowledge), { widthDxa: 650 }),
+                makeCell(String(t.percentageByLevel.comprehension), { widthDxa: 650 }),
+                makeCell(String(t.percentageByLevel.application), { widthDxa: 740 }),
+                makeCell(String(t.percentageByLevel.total), { widthDxa: 1614 }),
             ],
         })
     );
 
-    elements.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: matrixRows }));
-    elements.push(new Paragraph({ text: "", spacing: { after: 200 } }));
+    elements.push(
+        new Table({
+            width: { size: LANDSCAPE_TABLE_WIDTH, type: WidthType.DXA },
+            columnWidths: matrixColWidths,
+            rows: matrixRows,
+        })
+    );
 
     // =========================================================================
-    // 2. BẢNG ĐẶC TẢ ĐỀ KIỂM TRA (Trang mới)
+    // 2. BẢNG ĐẶC TẢ ĐỀ KIỂM TRA (Chuẩn mẫu 16 cột theo PDF đính kèm)
     // =========================================================================
     elements.push(
         new Paragraph({
@@ -902,193 +1074,229 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
         })
     );
 
-    // Tiêu đề đầu trang Bản đặc tả
-    const specHeaderTable = new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        borders: borderless,
-        rows: [
-            new TableRow({
-                children: [
-                    new TableCell({
-                        width: { size: 45, type: WidthType.PERCENTAGE },
-                        borders: borderless,
-                        children: [
-                            new Paragraph({
-                                children: [new TextRun({ text: data.schoolName, bold: true, size: 20 })],
-                                alignment: AlignmentType.CENTER,
-                            }),
-                            new Paragraph({
-                                children: [new TextRun({ text: data.departmentName, bold: true, size: 20 })],
-                                alignment: AlignmentType.CENTER,
-                            }),
-                        ],
-                    }),
-                    new TableCell({
-                        width: { size: 55, type: WidthType.PERCENTAGE },
-                        borders: borderless,
-                        children: [
-                            new Paragraph({
-                                children: [new TextRun({ text: "BẢNG ĐẶC TẢ ĐỀ KIỂM TRA", bold: true, size: 22 })],
-                                alignment: AlignmentType.CENTER,
-                            }),
-                            new Paragraph({
-                                children: [new TextRun({ text: `MÔN: ${data.subjectGrade}`, bold: true, size: 20 })],
-                                alignment: AlignmentType.CENTER,
-                            }),
-                            new Paragraph({
-                                children: [new TextRun({ text: `NĂM HỌC: ${data.schoolYear}`, bold: true, size: 18 })],
-                                alignment: AlignmentType.CENTER,
-                            }),
-                        ],
-                    }),
-                ],
-            }),
-        ],
-    });
-    elements.push(specHeaderTable);
-    elements.push(new Paragraph({ text: "", spacing: { after: 140 } }));
-
-    // Bảng Đặc tả
-    const specRows: TableRow[] = [];
-
-    // Header bảng đặc tả
-    specRows.push(
-        new TableRow({
-            children: [
-                createDocxCell("TT", 4, true, AlignmentType.CENTER, 16),
-                createDocxCell("Chủ đề / Chương", 11, true, AlignmentType.CENTER, 16),
-                createDocxCell("Nội dung / đơn vị kiến thức", 13, true, AlignmentType.CENTER, 16),
-                createDocxCell("Yêu cầu cần đạt", 34, true, AlignmentType.CENTER, 16),
-                createDocxCell("Nhiều lựa chọn\n(Biết - Hiểu - VD)", 10, true, AlignmentType.CENTER, 15),
-                createDocxCell('"Đúng – Sai"\n(Biết - Hiểu - VD)', 10, true, AlignmentType.CENTER, 15),
-                createDocxCell("Trả lời ngắn\n(Biết - Hiểu - VD)", 8, true, AlignmentType.CENTER, 15),
-                createDocxCell("Tự luận\n(Biết - Hiểu - VD)", 10, true, AlignmentType.CENTER, 15),
-            ],
+    elements.push(
+        new Paragraph({
+            children: [new TextRun({ text: specTitle, font: "Times New Roman", bold: true, size: 24 })],
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 40 },
+        }),
+        new Paragraph({
+            children: [new TextRun({ text: data.subjectGrade, font: "Times New Roman", bold: true, size: 22 })],
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 40 },
+        }),
+        new Paragraph({
+            children: [new TextRun({ text: data.schoolYear, font: "Times New Roman", bold: true, size: 22 })],
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 140 },
         })
     );
 
-    // Dữ liệu từng dòng của bảng đặc tả
+    const specRows: TableRow[] = [
+        // Row 1
+        new TableRow({
+            tableHeader: true,
+            children: [
+                makeCell("TT", { widthDxa: 450, rowSpan: 4, bold: true, size: 18 }),
+                makeCell("Chủ đề/\nChương", { widthDxa: 1550, rowSpan: 4, bold: true, size: 18 }),
+                makeCell("Nội dung/\nđơn vị kiến\nthức", { widthDxa: 1850, rowSpan: 4, bold: true, size: 18 }),
+                makeCell("Yêu cầu cần đạt", { widthDxa: 4154, rowSpan: 4, bold: true, size: 18 }),
+                makeCell("Mức độ đánh giá", { widthDxa: 7700, colSpan: 12, bold: true, size: 18 }),
+            ],
+        }),
+        // Row 2
+        new TableRow({
+            tableHeader: true,
+            children: [
+                makeCell("TNKQ", { widthDxa: 5680, colSpan: 9, bold: true, size: 18 }),
+                makeCell("Tự luận", { widthDxa: 2020, colSpan: 3, bold: true, size: 18 }),
+            ],
+        }),
+        // Row 3
+        new TableRow({
+            tableHeader: true,
+            children: [
+                makeCell("Nhiều lựa chọn", { widthDxa: 1940, colSpan: 3, bold: true, size: 17 }),
+                makeCell("“Đúng – Sai”", { widthDxa: 1940, colSpan: 3, bold: true, size: 17 }),
+                makeCell("Trả lời ngắn", { widthDxa: 1800, colSpan: 3, bold: true, size: 17 }),
+                makeCell("Biết", { widthDxa: 660, rowSpan: 2, bold: true, size: 17 }),
+                makeCell("Hiểu", { widthDxa: 660, rowSpan: 2, bold: true, size: 17 }),
+                makeCell("Vận\ndụng", { widthDxa: 700, rowSpan: 2, bold: true, size: 17 }),
+            ],
+        }),
+        // Row 4
+        new TableRow({
+            tableHeader: true,
+            children: [
+                makeCell("Biết", { widthDxa: 630, bold: true, size: 17 }),
+                makeCell("Hiểu", { widthDxa: 630, bold: true, size: 17 }),
+                makeCell("Vận\ndụng", { widthDxa: 680, bold: true, size: 17 }),
+                makeCell("Biết", { widthDxa: 630, bold: true, size: 17 }),
+                makeCell("Hiểu", { widthDxa: 630, bold: true, size: 17 }),
+                makeCell("Vận\ndụng", { widthDxa: 680, bold: true, size: 17 }),
+                makeCell("Biết", { widthDxa: 580, bold: true, size: 17 }),
+                makeCell("Hiểu", { widthDxa: 580, bold: true, size: 17 }),
+                makeCell("Vận\ndụng", { widthDxa: 640, bold: true, size: 17 }),
+            ],
+        }),
+    ];
+
+    const renderedSpecTopics = new Set<string>();
     data.rows.forEach(r => {
-        // Tạo paragraphs cho cột Yêu cầu cần đạt
+        const isFirst = !renderedSpecTopics.has(r.topicName);
+        if (isFirst) renderedSpecTopics.add(r.topicName);
+        const span = topicMap.get(r.topicName) || 1;
+
         const outcomeParagraphs: Paragraph[] = [];
         if (r.outcomes.knowledge && r.outcomes.knowledge.length > 0) {
-            outcomeParagraphs.push(new Paragraph({
-                children: [new TextRun({ text: "Nhận biết:", bold: true, size: 16 })],
-                alignment: AlignmentType.BOTH,
-                spacing: { after: 40 },
-            }));
+            outcomeParagraphs.push(
+                new Paragraph({
+                    children: [new TextRun({ text: "Nhận biết", font: "Times New Roman", bold: true, size: 18 })],
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 20, after: 20 },
+                })
+            );
             r.outcomes.knowledge.forEach(k => {
-                outcomeParagraphs.push(new Paragraph({
-                    children: [new TextRun({ text: `– ${k}`, size: 15 })],
-                    alignment: AlignmentType.BOTH,
-                    spacing: { after: 40 },
-                }));
+                outcomeParagraphs.push(
+                    new Paragraph({
+                        children: [new TextRun({ text: `– ${k}`, font: "Times New Roman", size: 17 })],
+                        alignment: AlignmentType.LEFT,
+                        spacing: { after: 20 },
+                    })
+                );
             });
         }
         if (r.outcomes.comprehension && r.outcomes.comprehension.length > 0) {
-            outcomeParagraphs.push(new Paragraph({
-                children: [new TextRun({ text: "Thông hiểu:", bold: true, size: 16 })],
-                alignment: AlignmentType.BOTH,
-                spacing: { before: 60, after: 40 },
-            }));
+            outcomeParagraphs.push(
+                new Paragraph({
+                    children: [new TextRun({ text: "Thông hiểu", font: "Times New Roman", bold: true, size: 18 })],
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 40, after: 20 },
+                })
+            );
             r.outcomes.comprehension.forEach(c => {
-                outcomeParagraphs.push(new Paragraph({
-                    children: [new TextRun({ text: `– ${c}`, size: 15 })],
-                    alignment: AlignmentType.BOTH,
-                    spacing: { after: 40 },
-                }));
+                outcomeParagraphs.push(
+                    new Paragraph({
+                        children: [new TextRun({ text: `– ${c}`, font: "Times New Roman", size: 17 })],
+                        alignment: AlignmentType.LEFT,
+                        spacing: { after: 20 },
+                    })
+                );
             });
         }
         if (r.outcomes.application && r.outcomes.application.length > 0) {
-            outcomeParagraphs.push(new Paragraph({
-                children: [new TextRun({ text: "Vận dụng:", bold: true, size: 16 })],
-                alignment: AlignmentType.BOTH,
-                spacing: { before: 60, after: 40 },
-            }));
+            outcomeParagraphs.push(
+                new Paragraph({
+                    children: [new TextRun({ text: "Vận dụng", font: "Times New Roman", bold: true, size: 18 })],
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 40, after: 20 },
+                })
+            );
             r.outcomes.application.forEach(a => {
-                outcomeParagraphs.push(new Paragraph({
-                    children: [new TextRun({ text: `– ${a}`, size: 15 })],
-                    alignment: AlignmentType.BOTH,
-                    spacing: { after: 40 },
-                }));
+                outcomeParagraphs.push(
+                    new Paragraph({
+                        children: [new TextRun({ text: `– ${a}`, font: "Times New Roman", size: 17 })],
+                        alignment: AlignmentType.LEFT,
+                        spacing: { after: 20 },
+                    })
+                );
             });
         }
 
-        // Tạo nhãn câu hỏi chuẩn PDF
-        const mcLabelK = formatQuestionSpecLabel('mc', r.mc.qIndicesKnowledge, 'knowledge');
-        const mcLabelC = formatQuestionSpecLabel('mc', r.mc.qIndicesComprehension, 'comprehension');
-        const mcLabelA = formatQuestionSpecLabel('mc', r.mc.qIndicesApplication, 'application');
-        const mcFullText = [mcLabelK, mcLabelC, mcLabelA].filter(Boolean).join('\n\n') || '-';
+        const mcK = formatQuestionSpecLabel('mc', r.mc.qIndicesKnowledge, 'knowledge', r.mcCompetency);
+        const mcC = formatQuestionSpecLabel('mc', r.mc.qIndicesComprehension, 'comprehension', r.mcCompetency);
+        const mcA = formatQuestionSpecLabel('mc', r.mc.qIndicesApplication, 'application', r.mcCompetency);
 
-        const tfLabelK = formatQuestionSpecLabel('tf', r.tf.labelsKnowledge, 'knowledge');
-        const tfLabelC = formatQuestionSpecLabel('tf', r.tf.labelsComprehension, 'comprehension');
-        const tfLabelA = formatQuestionSpecLabel('tf', r.tf.labelsApplication, 'application');
-        const tfFullText = [tfLabelK, tfLabelC, tfLabelA].filter(Boolean).join('\n\n') || '-';
+        const tfK = formatQuestionSpecLabel('tf', r.tf.labelsKnowledge, 'knowledge', r.tfCompetency);
+        const tfC = formatQuestionSpecLabel('tf', r.tf.labelsComprehension, 'comprehension', r.tfCompetency);
+        const tfA = formatQuestionSpecLabel('tf', r.tf.labelsApplication, 'application', r.tfCompetency);
 
-        const esLabelK = formatQuestionSpecLabel('essay', r.essay.qIndicesKnowledge, 'knowledge');
-        const esLabelC = formatQuestionSpecLabel('essay', r.essay.qIndicesComprehension, 'comprehension');
-        const esLabelA = formatQuestionSpecLabel('essay', r.essay.qIndicesApplication, 'application');
-        const esFullText = [esLabelK, esLabelC, esLabelA].filter(Boolean).join('\n\n') || '-';
+        const esK = formatQuestionSpecLabel('essay', r.essay.qIndicesKnowledge, 'knowledge', r.esCompetency);
+        const esC = formatQuestionSpecLabel('essay', r.essay.qIndicesComprehension, 'comprehension', r.esCompetency);
+        const esA = formatQuestionSpecLabel('essay', r.essay.qIndicesApplication, 'application', r.esCompetency);
 
-        specRows.push(
-            new TableRow({
-                children: [
-                    createDocxCell(String(r.tt), 4, false, AlignmentType.CENTER, 16),
-                    createDocxCell(r.topicName, 11, true, AlignmentType.CENTER, 15),
-                    createDocxCell(r.unitName, 13, true, AlignmentType.LEFT, 15),
-                    createDocxCell(outcomeParagraphs, 34, false, AlignmentType.LEFT, 15),
-                    createDocxCell(mcFullText, 10, true, AlignmentType.CENTER, 15),
-                    createDocxCell(tfFullText, 10, true, AlignmentType.CENTER, 15),
-                    createDocxCell("-", 8, false, AlignmentType.CENTER, 15),
-                    createDocxCell(esFullText, 10, true, AlignmentType.CENTER, 15),
-                ],
-            })
+        const rowCells: TableCell[] = [];
+        if (isFirst) {
+            rowCells.push(makeCell(String(r.tt), { widthDxa: 450, rowSpan: span, size: 18 }));
+            rowCells.push(makeCell(r.topicName.toUpperCase(), { widthDxa: 1550, rowSpan: span, bold: true, size: 18 }));
+        }
+        rowCells.push(
+            makeCell(r.unitName, { widthDxa: 1850, align: AlignmentType.CENTER, size: 18 }),
+            makeCell(outcomeParagraphs, { widthDxa: 4154, align: AlignmentType.LEFT, vAlign: VerticalAlign.TOP, size: 17 }),
+            makeCell(mcK, { widthDxa: 630, size: 17 }),
+            makeCell(mcC, { widthDxa: 630, size: 17 }),
+            makeCell(mcA, { widthDxa: 680, size: 17 }),
+            makeCell(tfK, { widthDxa: 630, size: 17 }),
+            makeCell(tfC, { widthDxa: 630, size: 17 }),
+            makeCell(tfA, { widthDxa: 680, size: 17 }),
+            makeCell("", { widthDxa: 580, size: 17 }),
+            makeCell("", { widthDxa: 580, size: 17 }),
+            makeCell("", { widthDxa: 640, size: 17 }),
+            makeCell(esK, { widthDxa: 660, size: 17 }),
+            makeCell(esC, { widthDxa: 660, size: 17 }),
+            makeCell(esA, { widthDxa: 700, size: 17 })
         );
+
+        specRows.push(new TableRow({ children: rowCells }));
     });
 
-    // Dòng tổng kết bảng đặc tả: Tổng số câu và ý
+    // Summary 1: Tổng số câu và ý
     specRows.push(
         new TableRow({
             children: [
-                createDocxCell("Tổng số câu và ý", 62, true, AlignmentType.RIGHT, 16),
-                createDocxCell(`${t.mc.knowledge + t.mc.comprehension + t.mc.application}`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.tf.knowledge + t.tf.comprehension + t.tf.application}`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell("0", 8, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.essay.knowledge + t.essay.comprehension + t.essay.application}`, 10, true, AlignmentType.CENTER, 16),
+                makeCell("Tổng số câu và ý", { widthDxa: 8004, colSpan: 4, align: AlignmentType.CENTER, size: 18 }),
+                makeCell(String(t.mc.knowledge), { widthDxa: 630, size: 18 }),
+                makeCell(String(t.mc.comprehension), { widthDxa: 630, size: 18 }),
+                makeCell(String(t.mc.application), { widthDxa: 680, size: 18 }),
+                makeCell(String(t.tf.knowledge), { widthDxa: 630, size: 18 }),
+                makeCell(String(t.tf.comprehension), { widthDxa: 630, size: 18 }),
+                makeCell(String(t.tf.application), { widthDxa: 680, size: 18 }),
+                makeCell("", { widthDxa: 580, size: 18 }),
+                makeCell("", { widthDxa: 580, size: 18 }),
+                makeCell("", { widthDxa: 640, size: 18 }),
+                makeCell(String(t.essay.knowledge), { widthDxa: 660, size: 18 }),
+                makeCell(String(t.essay.comprehension), { widthDxa: 660, size: 18 }),
+                makeCell(String(t.essay.application), { widthDxa: 700, size: 18 }),
             ],
         })
     );
 
-    // Dòng tổng kết bảng đặc tả: Tổng số điểm
+    // Summary 2: Tổng số điểm
     specRows.push(
         new TableRow({
             children: [
-                createDocxCell("Tổng số điểm", 62, true, AlignmentType.RIGHT, 16),
-                createDocxCell(`${t.mc.points.toFixed(1).replace('.', ',')} đ`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.tf.points.toFixed(1).replace('.', ',')} đ`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell("0,0 đ", 8, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${t.essay.points.toFixed(1).replace('.', ',')} đ`, 10, true, AlignmentType.CENTER, 16),
+                makeCell("Tổng số điểm", { widthDxa: 8004, colSpan: 4, align: AlignmentType.CENTER, size: 18 }),
+                makeCell(formatDecimalVi(t.mc.points, 1), { widthDxa: 1940, colSpan: 3, size: 18 }),
+                makeCell(formatDecimalVi(t.tf.points, 1), { widthDxa: 1940, colSpan: 3, size: 18 }),
+                makeCell("0", { widthDxa: 1800, colSpan: 3, size: 18 }),
+                makeCell(t.essay.points > 0 ? formatDecimalVi(t.essay.points, 1) : "0", { widthDxa: 2020, colSpan: 3, size: 18 }),
             ],
         })
     );
 
-    // Dòng tổng kết bảng đặc tả: Tỉ lệ %
+    // Summary 3: Tỉ lệ %
     specRows.push(
         new TableRow({
             children: [
-                createDocxCell("Tỉ lệ %", 62, true, AlignmentType.RIGHT, 16),
-                createDocxCell(`${Math.round((t.mc.points / t.totalPointsByLevel.total) * 100)}%`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${Math.round((t.tf.points / t.totalPointsByLevel.total) * 100)}%`, 10, true, AlignmentType.CENTER, 16),
-                createDocxCell("0%", 8, true, AlignmentType.CENTER, 16),
-                createDocxCell(`${Math.round((t.essay.points / t.totalPointsByLevel.total) * 100)}%`, 10, true, AlignmentType.CENTER, 16),
+                makeCell("Tỉ lệ %", { widthDxa: 8004, colSpan: 4, align: AlignmentType.CENTER, size: 18 }),
+                makeCell(String(Math.round((t.mc.points / totalPointsDenom) * 100)), { widthDxa: 1940, colSpan: 3, size: 18 }),
+                makeCell(String(Math.round((t.tf.points / totalPointsDenom) * 100)), { widthDxa: 1940, colSpan: 3, size: 18 }),
+                makeCell("0", { widthDxa: 1800, colSpan: 3, size: 18 }),
+                makeCell(String(Math.round((t.essay.points / totalPointsDenom) * 100)), { widthDxa: 2020, colSpan: 3, size: 18 }),
             ],
         })
     );
 
-    elements.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: specRows }));
-    elements.push(new Paragraph({ text: "", spacing: { after: 280 } }));
+    elements.push(
+        new Table({
+            width: { size: LANDSCAPE_TABLE_WIDTH, type: WidthType.DXA },
+            columnWidths: specColWidths,
+            rows: specRows,
+        })
+    );
+    elements.push(new Paragraph({ text: "", spacing: { after: 200 } }));
 
-    // Khối chữ ký cuối bảng đặc tả (như trang 7 của PDF)
+    // Khối chữ ký cuối bảng đặc tả (chuẩn PDF)
     const signatureTable = new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         borders: borderless,
@@ -1099,15 +1307,20 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
                         width: { size: 50, type: WidthType.PERCENTAGE },
                         borders: borderless,
                         children: [
+                            new Paragraph({ text: "", spacing: { after: 140 } }),
                             new Paragraph({
-                                children: [new TextRun({ text: data.leadTitle, bold: true, size: 20 })],
+                                children: [new TextRun({ text: data.leadTitle, font: "Times New Roman", bold: true, size: 22 })],
                                 alignment: AlignmentType.CENTER,
+                                spacing: { after: 700 },
                             }),
-                            new Paragraph({
-                                children: [new TextRun({ text: "(Ký và ghi rõ họ tên)", italics: true, size: 18 })],
-                                alignment: AlignmentType.CENTER,
-                                spacing: { after: 800 },
-                            }),
+                            ...(data.leadName
+                                ? [
+                                      new Paragraph({
+                                          children: [new TextRun({ text: data.leadName, font: "Times New Roman", bold: true, size: 22 })],
+                                          alignment: AlignmentType.CENTER,
+                                      }),
+                                  ]
+                                : []),
                         ],
                     }),
                     new TableCell({
@@ -1115,18 +1328,22 @@ function buildExamMatrixDocxSections(test: Test): (Paragraph | Table)[] {
                         borders: borderless,
                         children: [
                             new Paragraph({
-                                children: [new TextRun({ text: data.locationAndDate, italics: true, size: 18 })],
+                                children: [new TextRun({ text: data.locationAndDate, font: "Times New Roman", italics: true, size: 20 })],
                                 alignment: AlignmentType.CENTER,
                             }),
                             new Paragraph({
-                                children: [new TextRun({ text: data.examinerTitle, bold: true, size: 20 })],
+                                children: [new TextRun({ text: data.examinerTitle, font: "Times New Roman", bold: true, size: 22 })],
                                 alignment: AlignmentType.CENTER,
+                                spacing: { after: 700 },
                             }),
-                            new Paragraph({
-                                children: [new TextRun({ text: "(Ký và ghi rõ họ tên)", italics: true, size: 18 })],
-                                alignment: AlignmentType.CENTER,
-                                spacing: { after: 800 },
-                            }),
+                            ...(data.examinerName
+                                ? [
+                                      new Paragraph({
+                                          children: [new TextRun({ text: data.examinerName, font: "Times New Roman", bold: true, size: 22 })],
+                                          alignment: AlignmentType.CENTER,
+                                      }),
+                                  ]
+                                : []),
                         ],
                     }),
                 ],

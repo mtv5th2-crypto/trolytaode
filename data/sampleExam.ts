@@ -142,28 +142,28 @@ export const SAMPLE_INFORMATICS_TEST: Test = {
       textbookPage: 'Trang 115 - 124, SGK Tin học 10',
     },
     {
-      scenario: 'Khi tham gia hoạt động trên Internet và mạng xã hội, học sinh cần có trách nhiệm bảo vệ bản thân và tôn trọng người khác. Xét tính Đúng/Sai của các ý kiến sau:',
+      scenario: 'Bạn Minh là trưởng ban truyền thông của Câu lạc bộ Tin học trường THPT. Trong quá trình xây dựng trang tin của câu lạc bộ, Minh dự định lấy ảnh chụp từ một trang báo mạng mà không ghi nguồn, đồng thời nhận được một đường liên kết tải phần mềm chỉnh sửa ảnh đã bẻ khóa (crack) từ người lạ gửi qua mạng xã hội và phát hiện một thành viên trong nhóm bị bình luận xúc phạm trên diễn đàn lớp. Từ tình huống trên, có các nhận định sau:',
       statements: [
         {
-          statement: 'Mọi thông tin, hình ảnh đăng tải trên Internet đều là tài sản công cộng và có thể tự do sao chép sử dụng mà không cần xin phép hay ghi nguồn.',
+          statement: 'Minh có thể tự do sao chép và đăng lại mọi hình ảnh trên báo mạng lên trang tin câu lạc bộ vì dữ liệu trên Internet đều là tài sản công cộng, không cần xin phép hay ghi nguồn.',
           answer: false,
           explanation: 'Tác phẩm, hình ảnh đều được bảo hộ bản quyền. Sử dụng trái phép là vi phạm luật sở hữu trí tuệ.',
           textbookPage: 'Trang 56 - 61, SGK Tin học 10',
         },
         {
-          statement: 'Đặt mật khẩu mạnh gồm cả chữ hoa, chữ thường, chữ số và ký tự đặc biệt giúp nâng cao độ bảo mật cho tài khoản cá nhân.',
+          statement: 'Để bảo vệ tài khoản quản trị trang tin của câu lạc bộ, Minh nên đặt mật khẩu mạnh gồm cả chữ hoa, chữ thường, chữ số và ký tự đặc biệt.',
           answer: true,
           explanation: 'Mật khẩu phức tạp làm giảm đáng kể nguy cơ bị tấn công dò quét brute-force hoặc đoán mật khẩu.',
           textbookPage: 'Trang 46 - 51, SGK Tin học 10',
         },
         {
-          statement: 'Tải và cài đặt các phần mềm bẻ khóa (crack) từ các trang web lạ là biện pháp tiết kiệm chi phí an toàn cho học sinh.',
+          statement: 'Việc tải và cài đặt phần mềm bẻ khóa (crack) từ đường liên kết lạ nói trên là biện pháp tiết kiệm chi phí an toàn cho máy tính câu lạc bộ.',
           answer: false,
           explanation: 'Phần mềm bẻ khóa thường chứa mã độc, trojan, mã hóa dữ liệu ransomware đe dọa an ninh thiết bị.',
           textbookPage: 'Trang 46 - 51, SGK Tin học 10',
         },
         {
-          statement: 'Khi phát hiện hành vi bạo lực mạng hoặc vu khống trên không gian mạng, cần thông báo cho thầy cô, gia đình hoặc cơ quan chức năng để xử lý.',
+          statement: 'Trước hành vi bình luận xúc phạm, bạo lực mạng nhắm vào thành viên trong nhóm, Minh cần lưu lại bằng chứng và báo cho thầy cô, gia đình hoặc cơ quan chức năng để phối hợp xử lý.',
           answer: true,
           explanation: 'Kịp thời lên tiếng và phối hợp với người lớn/cơ quan chức năng là kỹ năng phòng ngừa rủi ro trên không gian số.',
           textbookPage: 'Trang 46 - 51, SGK Tin học 10',
