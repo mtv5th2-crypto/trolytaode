@@ -951,6 +951,7 @@ function normalizeBool(val: any): boolean | null {
 
 // Helper to calculate standard grading
 function gradeExam(test: Test, answers: StudentAnswers): GradedResult {
+  const isManualExam = Boolean(test.isManualUpload);
   const mcList = test.multipleChoiceQuestions || [];
   const tfList = test.trueFalseQuestions || [];
   const essayList = test.essayQuestions || [];
@@ -1001,7 +1002,7 @@ function gradeExam(test: Test, answers: StudentAnswers): GradedResult {
       correctChoice,
       isCorrect,
       score: isCorrect ? 1 : 0,
-      explanation: q.explanation || (q as any).explanation || undefined,
+      explanation: isManualExam ? undefined : (q.explanation || (q as any).explanation || undefined),
       imageUrl: q.imageUrl,
       imagePosition: q.imagePosition,
       optionImages: q.optionImages,
@@ -1027,7 +1028,7 @@ function gradeExam(test: Test, answers: StudentAnswers): GradedResult {
         studentChoice: studentVal,
         correctChoice: correctVal,
         isCorrect,
-        explanation: s.explanation || (s as any).explanation || undefined,
+        explanation: isManualExam ? undefined : (s.explanation || (s as any).explanation || undefined),
       };
     });
 
@@ -1050,7 +1051,7 @@ function gradeExam(test: Test, answers: StudentAnswers): GradedResult {
       correctStatementsCount: correctInQuestion,
       totalStatements: statements.length,
       score: qScore,
-      explanation: q.explanation || (q as any).explanation || undefined,
+      explanation: isManualExam ? undefined : (q.explanation || (q as any).explanation || undefined),
     };
   });
 
@@ -1135,6 +1136,7 @@ function gradeExam(test: Test, answers: StudentAnswers): GradedResult {
     mcDetails,
     tfDetails,
     essayDetails,
+    isManualUpload: isManualExam ? true : undefined,
   };
 }
 
@@ -2335,8 +2337,8 @@ QUY TẮC BẢO TOÀN NGUYÊN VĂN TẤT CẢ CÂU HỎI (CẢ CÂU KHÔNG CHỨ
 - Nếu câu hỏi trong đề gốc có bảng mã nguồn song song 2 cột \`Dòng | Python | C++\`, giữ nguyên cả 2 ngôn ngữ bằng 2 khối nối tiếp nhau: khối \`\`\`python\\n...\\n\`\`\` rồi ngay sau đó là khối \`\`\`cpp\\n...\\n\`\`\` (không lặp số thứ tự dòng trong nội dung lệnh) để hệ thống hiển thị lại đúng bảng 3 cột \`Dòng | Python | C++\` y hệt đề gốc.
 - Nếu có công thức dạng LaTeX hoặc ký hiệu Unicode (², ³, √, ±, ≤, ≥, ≠...), giữ nguyên định dạng, tuyệt đối KHÔNG bỏ trống bất kỳ câu hỏi hoặc phương án nào.
 
-QUY TẮC VỀ GIẢI THÍCH:
-- Trường "explanation" giải thích ngắn gọn, rõ ràng căn cứ theo kiến thức SGK Tin học GDPT 2018 (bộ Kết nối tri thức với cuộc sống).
+QUY TẮC VỀ GIẢI THÍCH VÀ VỊ TRÍ SGK:
+- Đây là đề tạo thủ công: KHÔNG cần giải thích và KHÔNG cần chỉ ra vị trí nội dung câu hỏi trong sách giáo khoa. Hãy để trống ("") trường "explanation" và "textbookPage" cho tất cả các câu hỏi.
 
 THÔNG TIN BÀI THI:
 - Tiêu đề (title): "${title || 'ĐỀ KIỂM TRA'}"
@@ -2387,8 +2389,8 @@ QUY TẮC BẢO TOÀN NGUYÊN VĂN TẤT CẢ CÂU HỎI (CẢ CÂU KHÔNG CHỨ
 - Nếu câu hỏi trong đề PDF có bảng mã nguồn song song 2 cột \`Dòng | Python | C++\`, bóc tách nguyên văn cả 2 ngôn ngữ bằng 2 khối nối tiếp nhau: khối \`\`\`python\\n...\\n\`\`\` rồi ngay sau đó là khối \`\`\`cpp\\n...\\n\`\`\` (không lặp số thứ tự dòng trong nội dung lệnh, giữ nguyên từng khoảng trắng thụt lề) để hệ thống dựng lại đúng bảng ảnh 3 cột \`Dòng | Python | C++\` y hệt đề gốc.
 - Nếu có công thức dạng LaTeX hoặc ký hiệu Unicode (², ³, √, ±, ≤, ≥, ≠...), giữ nguyên định dạng, tuyệt đối KHÔNG bỏ trống bất kỳ câu hỏi hoặc phương án nào.
 
-QUY TẮC VỀ GIẢI THÍCH:
-- Trường "explanation" giải thích ngắn gọn, rõ ràng căn cứ theo kiến thức SGK Tin học GDPT 2018 (bộ Kết nối tri thức với cuộc sống).
+QUY TẮC VỀ GIẢI THÍCH VÀ VỊ TRÍ SGK:
+- Đây là đề tạo thủ công: KHÔNG cần giải thích và KHÔNG cần chỉ ra vị trí nội dung câu hỏi trong sách giáo khoa. Hãy để trống ("") trường "explanation" và "textbookPage" cho tất cả các câu hỏi.
 
 THÔNG TIN BÀI THI:
 - Tiêu đề (title): "${title || 'ĐỀ KIỂM TRA'}"
@@ -2443,6 +2445,7 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
       // Sanitize and ensure consistent questions and answers
       testData.title = (title && String(title).trim()) ? String(title).trim() : (testData.title || 'ĐỀ KIỂM TRA TIN HỌC');
       testData.duration = Number(testData.duration) || Number(duration) || 45;
+      testData.isManualUpload = true;
       testData.multipleChoiceQuestions = (testData.multipleChoiceQuestions || []).map((q: any) => {
         const rawOptions = q.options || {};
         let cleanA = cleanOptionText(rawOptions.A || '');
@@ -2527,24 +2530,13 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
           detectedCorrectText = `Hình ảnh phương án ${normAnswer}`;
         }
         
-        // Tự động xác định số trang và bài học trong SGK Tin học
-        const citation = findTextbookReferenceForQuestion(cleanQuestion, Object.values(cleanOptions).join(' '));
-        const resolvedTextbookPage = q.textbookPage || citation.fullCitation;
-        
-        let finalExplanation = (q.explanation || '').trim();
-        if (!finalExplanation) {
-          finalExplanation = `Căn cứ theo nội dung tại ${citation.pageRange}, ${citation.textbookTitle} (${citation.lessonName}): Phương án ${normAnswer} ("${detectedCorrectText}") là đáp án chính xác theo chuẩn kiến thức bài học.`;
-        } else if (!/trang\s+\d+/i.test(finalExplanation)) {
-          finalExplanation = `[Căn cứ: ${citation.pageRange}, ${citation.textbookTitle} - ${citation.lessonName}] ${finalExplanation}`;
-        }
-
         return {
           question: cleanQuestion,
           options: cleanOptions,
           answer: normAnswer,
           correctAnswerText: detectedCorrectText,
-          explanation: finalExplanation,
-          textbookPage: resolvedTextbookPage,
+          explanation: undefined,
+          textbookPage: undefined,
           imageUrl: resolvedImageUrl,
           imagePosition: resolvedPosition,
           optionImages: hasOptionImages ? resolvedOptionImages : undefined,
@@ -2564,28 +2556,20 @@ Vui lòng trả về kết quả dưới dạng JSON tuân thủ schema quy đ�
         }
         tfScenario = tfScenario.replace(/\[HÌNH_ẢNH_[^\]]+\]/gi, '').trim();
 
-        const tfCitation = findTextbookReferenceForQuestion(tfScenario, (tf.statements || []).map((s: any) => s.statement).join(' '));
         return {
           scenario: tfScenario,
-          explanation: tf.explanation || '',
-          textbookPage: tf.textbookPage || tfCitation.fullCitation,
+          explanation: undefined,
+          textbookPage: undefined,
           imageUrl: tfImg,
           imageCaption: tf.imageCaption || undefined,
           statements: (tf.statements || []).map((s: any) => {
             const cleanStatement = String(s.statement || '').trim().replace(/^(?:\*\*)?[a-dA-D][\)\.]\s*(?:\*\*)?\s*/, '');
-            const sCitation = findTextbookReferenceForQuestion(cleanStatement, tfScenario);
             const isAnsTrue = typeof s.answer === 'boolean' ? s.answer : true;
-            let sExplanation = (s.explanation || '').trim();
-            if (!sExplanation) {
-              sExplanation = `Căn cứ theo nội dung tại ${sCitation.pageRange}, ${sCitation.textbookTitle}: Nhận định này là ${isAnsTrue ? 'ĐÚNG' : 'SAI'}.`;
-            } else if (!/trang\s+\d+/i.test(sExplanation)) {
-              sExplanation = `[Căn cứ: ${sCitation.pageRange}, ${sCitation.textbookTitle}] ${sExplanation}`;
-            }
             return {
               statement: cleanStatement,
               answer: isAnsTrue,
-              explanation: sExplanation,
-              textbookPage: s.textbookPage || sCitation.fullCitation,
+              explanation: undefined,
+              textbookPage: undefined,
             };
           }),
         };

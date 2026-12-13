@@ -83,6 +83,7 @@ export interface StudentShuffledTest {
   duration: number;
   variantCode: string; // Ví dụ: '102', '204', '305'
   subject?: string;
+  isManualUpload?: boolean;
   multipleChoiceQuestions: ShuffledMCQuestion[];
   trueFalseQuestions: ShuffledTFQuestion[];
   essayQuestions: ShuffledEssayQuestion[];
@@ -547,6 +548,8 @@ export function createStudentShuffledTest(
     title: masterTest.title,
     duration: masterTest.duration,
     variantCode,
+    subject: masterTest.subject,
+    isManualUpload: masterTest.isManualUpload ? true : undefined,
     multipleChoiceQuestions: studentMCQuestions,
     trueFalseQuestions: studentTFQuestions,
     essayQuestions: studentEssayQuestions,
@@ -578,6 +581,8 @@ export function gradeStudentShuffledSubmission(
   const studentMCList = shuffledTest.multipleChoiceQuestions || [];
   const studentTFList = shuffledTest.trueFalseQuestions || [];
   const studentEssayList = shuffledTest.essayQuestions || [];
+
+  const isManualExam = Boolean(masterTest?.isManualUpload || shuffledTest?.isManualUpload);
 
   const mcTotal = studentMCList.length;
   const tfTotal = studentTFList.length;
@@ -669,8 +674,8 @@ export function gradeStudentShuffledSubmission(
       correctChoice: studentCorrectChoice,
       isCorrect,
       score: isCorrect ? 1 : 0,
-      explanation: origQ?.explanation || stQ.explanation,
-      textbookPage: (origQ as any)?.textbookPage || (stQ as any)?.textbookPage,
+      explanation: isManualExam ? undefined : (origQ?.explanation || stQ.explanation),
+      textbookPage: isManualExam ? undefined : ((origQ as any)?.textbookPage || (stQ as any)?.textbookPage),
       imageUrl: origQ?.imageUrl || stQ.imageUrl,
       imagePosition: origQ?.imagePosition || stQ.imagePosition,
       optionImages: stQ.optionImages || origQ?.optionImages,
@@ -713,8 +718,8 @@ export function gradeStudentShuffledSubmission(
         studentChoice: studentVal,
         correctChoice: correctVal,
         isCorrect,
-        explanation: origStatement?.explanation,
-        textbookPage: (origStatement as any)?.textbookPage || (origQ as any)?.textbookPage,
+        explanation: isManualExam ? undefined : origStatement?.explanation,
+        textbookPage: isManualExam ? undefined : ((origStatement as any)?.textbookPage || (origQ as any)?.textbookPage),
       };
     });
 
@@ -737,7 +742,7 @@ export function gradeStudentShuffledSubmission(
       correctStatementsCount: correctInQuestion,
       totalStatements: statementDetails.length,
       score: qScore,
-      explanation: origQ?.explanation,
+      explanation: isManualExam ? undefined : origQ?.explanation,
     };
   });
 
@@ -810,6 +815,7 @@ export function gradeStudentShuffledSubmission(
     mcDetails,
     tfDetails,
     essayDetails,
+    isManualUpload: isManualExam ? true : undefined,
   };
 }
 
@@ -1043,6 +1049,7 @@ export function createTeacherShuffledVariant(
     title: masterTest.title,
     duration: masterTest.duration,
     subject: masterTest.subject,
+    isManualUpload: masterTest.isManualUpload ? true : undefined,
     multipleChoiceQuestions: newMCQuestions,
     trueFalseQuestions: newTFQuestions,
     essayQuestions: newEssayQuestions,

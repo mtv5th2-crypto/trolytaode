@@ -495,7 +495,7 @@ const GeneratedTest: React.FC<Props> = ({
                               </span>
                             )}
                           </div>
-                          {((q as any).textbookPage || q.explanation) && (
+                          {!test.isManualUpload && ((q as any).textbookPage || q.explanation) && (
                             <div className="text-slate-800 bg-amber-50/90 p-2.5 rounded-xl border border-amber-200 text-xs space-y-1.5 leading-relaxed">
                               {(q as any).textbookPage && (
                                 <p className="font-semibold text-amber-950 flex items-center gap-1.5">
@@ -560,7 +560,7 @@ const GeneratedTest: React.FC<Props> = ({
                               <p className={`font-bold text-xs ${s.answer ? 'text-emerald-700' : 'text-rose-600'}`}>
                                 Đáp án đúng: {s.answer ? 'Đúng' : 'Sai'}
                               </p>
-                              {((s as any).textbookPage || s.explanation) && (
+                              {!test.isManualUpload && ((s as any).textbookPage || s.explanation) && (
                                 <div className="text-slate-800 bg-amber-50/90 p-2 rounded-lg border border-amber-200 text-xs space-y-1 leading-relaxed">
                                   {(s as any).textbookPage && (
                                     <p className="font-semibold text-amber-950 flex items-center gap-1">

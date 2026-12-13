@@ -25,6 +25,7 @@ export function generateStudentTranscriptHtml(
   }
 ): string {
   const result = sub.result;
+  const isManualExam = Boolean(result?.isManualUpload || options?.fallbackExam?.test?.isManualUpload);
   const examTitle = sub.examTitle || options?.examTitleFallback || 'Bài kiểm tra trực tuyến GDPT 2018';
   const submittedDate = new Date(sub.submittedAt).toLocaleString('vi-VN', {
     hour: '2-digit',
@@ -175,7 +176,7 @@ export function generateStudentTranscriptHtml(
                     <strong>Điểm:</strong> <span>${isCorrect ? '1.0' : '0.0'} đ</span>
                   </div>
                   ${
-                    item.explanation || item.textbookPage
+                    !isManualExam && (item.explanation || item.textbookPage)
                       ? `
                       <div class="explanation-box">
                         <div class="expl-label">📚 Căn cứ Sách giáo khoa Tin học:</div>
@@ -233,7 +234,7 @@ export function generateStudentTranscriptHtml(
                     </span>
                   </div>
                   ${
-                    st.explanation || st.textbookPage
+                    !isManualExam && (st.explanation || st.textbookPage)
                       ? `
                       <div class="st-explanation">
                         ${st.textbookPage ? `<em>[${escapeHtml(st.textbookPage)}]</em> ` : ''}
@@ -263,7 +264,7 @@ export function generateStudentTranscriptHtml(
                     <strong>Điểm đạt:</strong> <span class="correct-choice-pill">${item.score?.toFixed(2) ?? '0.00'} đ</span>
                   </div>
                   ${
-                    item.explanation || item.textbookPage
+                    !isManualExam && (item.explanation || item.textbookPage)
                       ? `
                       <div class="explanation-box">
                         <div class="expl-label">📚 Căn cứ Sách giáo khoa Tin học:</div>

@@ -55,6 +55,7 @@ export interface Test {
   trueFalseQuestions: TrueFalseQuestion[];
   essayQuestions: EssayQuestion[];
   subject?: string; // Môn thi (ví dụ: 'Tin học')
+  isManualUpload?: boolean; // Đánh dấu đề thi do giáo viên tải lên thủ công (không kèm giải thích/vị trí SGK)
 }
 
 export interface QuestionDifficulty {
@@ -150,6 +151,7 @@ export interface GradedResult {
   mcDetails: GradedMCDetail[];
   tfDetails: GradedTFDetail[];
   essayDetails: GradedEssayDetail[];
+  isManualUpload?: boolean;
 }
 
 export interface ViolationLog {

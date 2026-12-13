@@ -3102,20 +3102,26 @@ const AdminDashboard: React.FC<Props> = ({
                   </div>
                   <div className="space-y-4">
                     {inspectingSubmission.result.mcDetails.map((mc, idx) => {
+                      const isManualExam = Boolean(
+                        inspectingSubmission.result?.isManualUpload ||
+                        exams.find(e => e.id === inspectingSubmission.examId)?.test?.isManualUpload
+                      );
                       const correctLetter = (mc.correctChoice || 'A') as 'A' | 'B' | 'C' | 'D';
                       const correctOptText = cleanOptionText((mc.options as any)?.[correctLetter] || '');
                       const studentOptText = mc.studentChoice ? cleanOptionText((mc.options as any)?.[mc.studentChoice] || '') : '';
                       const explKey = `mc_${idx}`;
                       
-                      const mcCitation =
-                        textbookPageOverrides[explKey] ||
-                        (mc as any).textbookPage ||
-                        findTextbookReferenceForQuestion(mc.questionText, correctOptText).fullCitation;
+                      const mcCitation = isManualExam
+                        ? ''
+                        : (textbookPageOverrides[explKey] ||
+                          (mc as any).textbookPage ||
+                          findTextbookReferenceForQuestion(mc.questionText, correctOptText).fullCitation);
 
-                      const currentExplanation =
-                        explanationOverrides[explKey] ||
-                        mc.explanation ||
-                        `Căn cứ theo nội dung tại ${mcCitation}: Phương án ${correctLetter} ("${correctOptText}") là đáp án chính xác theo chuẩn kiến thức bài học.`;
+                      const currentExplanation = isManualExam
+                        ? ''
+                        : (explanationOverrides[explKey] ||
+                          mc.explanation ||
+                          `Căn cứ theo nội dung tại ${mcCitation}: Phương án ${correctLetter} ("${correctOptText}") là đáp án chính xác theo chuẩn kiến thức bài học.`);
                       const isLoadingThisExpl = loadingExplanationKey === explKey;
 
                       return (
@@ -3226,49 +3232,51 @@ const AdminDashboard: React.FC<Props> = ({
                             </div>
                           </div>
 
-                          {/* 2. HIỂN THỊ GIẢI THÍCH TẠI SAO ĐÁP ÁN NÀY ĐÚNG (KÈM VỊ TRÍ TRANG SGK ĐÍNH KÈM) */}
-                          <div className="mt-2.5 p-3.5 bg-gradient-to-br from-amber-50 to-orange-50/60 rounded-xl border border-amber-200 text-xs text-slate-800 shadow-xs">
-                            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                              <div className="flex items-center gap-1.5 font-bold text-amber-900">
-                                <Lightbulb className="h-4 w-4 text-amber-600 flex-shrink-0" />
-                                <span className="uppercase tracking-wide text-[11px]">Giải thích tại sao đáp án này đúng:</span>
+                          {/* 2. HIỂN THỊ GIẢI THÍCH TẠI SAO ĐÁP ÁN NÀY ĐÚNG (ẨN ĐỐI VỚI ĐỀ TẠO THỦ CÔNG) */}
+                          {!isManualExam && (
+                            <div className="mt-2.5 p-3.5 bg-gradient-to-br from-amber-50 to-orange-50/60 rounded-xl border border-amber-200 text-xs text-slate-800 shadow-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                                  <Lightbulb className="h-4 w-4 text-amber-600 flex-shrink-0" />
+                                  <span className="uppercase tracking-wide text-[11px]">Giải thích tại sao đáp án này đúng:</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full font-semibold border border-amber-300/80 flex items-center gap-1">
+                                    <BookOpen className="w-3 h-3 text-amber-700" />
+                                    <span>SGK Tin học THPT</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isLoadingThisExpl}
+                                    onClick={() =>
+                                      handleFetchExplanation(explKey, {
+                                        questionText: mc.questionText,
+                                        options: mc.options,
+                                        correctChoice: mc.correctChoice,
+                                        correctText: correctOptText,
+                                        type: 'mc',
+                                      })
+                                    }
+                                    className="px-2.5 py-1 bg-amber-200/80 hover:bg-amber-300 text-amber-950 rounded-lg text-[11px] font-bold transition flex items-center gap-1 disabled:opacity-50 shadow-2xs"
+                                    title="Bấm để yêu cầu AI phân tích và đưa ra lời giải thích chi tiết hơn theo SGK Tin học"
+                                  >
+                                    <Sparkles className={`h-3 w-3 text-amber-700 ${isLoadingThisExpl ? 'animate-spin' : ''}`} />
+                                    <span>{isLoadingThisExpl ? 'Đang tạo...' : 'AI giải thích sâu'}</span>
+                                  </button>
+                                </div>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full font-semibold border border-amber-300/80 flex items-center gap-1">
-                                  <BookOpen className="w-3 h-3 text-amber-700" />
-                                  <span>SGK Tin học THPT</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={isLoadingThisExpl}
-                                  onClick={() =>
-                                    handleFetchExplanation(explKey, {
-                                      questionText: mc.questionText,
-                                      options: mc.options,
-                                      correctChoice: mc.correctChoice,
-                                      correctText: correctOptText,
-                                      type: 'mc',
-                                    })
-                                  }
-                                  className="px-2.5 py-1 bg-amber-200/80 hover:bg-amber-300 text-amber-950 rounded-lg text-[11px] font-bold transition flex items-center gap-1 disabled:opacity-50 shadow-2xs"
-                                  title="Bấm để yêu cầu AI phân tích và đưa ra lời giải thích chi tiết hơn theo SGK Tin học"
-                                >
-                                  <Sparkles className={`h-3 w-3 text-amber-700 ${isLoadingThisExpl ? 'animate-spin' : ''}`} />
-                                  <span>{isLoadingThisExpl ? 'Đang tạo...' : 'AI giải thích sâu'}</span>
-                                </button>
+
+                              {/* VỊ TRÍ TRANG TRONG SÁCH GIÁO KHOA */}
+                              <div className="mb-2 px-3 py-1.5 bg-amber-100/90 rounded-lg border border-amber-300 flex items-center gap-2 text-amber-950 text-xs">
+                                <BookOpen className="h-4 w-4 text-amber-800 flex-shrink-0" />
+                                <span>Vị trí trong SGK: <strong className="font-bold text-amber-950 underline decoration-amber-400">{mcCitation}</strong></span>
+                              </div>
+
+                              <div className="text-slate-800 leading-relaxed pl-4 bg-white/95 p-3 rounded-xl border border-amber-200/80 shadow-2xs">
+                                <MathText text={currentExplanation} />
                               </div>
                             </div>
-
-                            {/* VỊ TRÍ TRANG TRONG SÁCH GIÁO KHOA */}
-                            <div className="mb-2 px-3 py-1.5 bg-amber-100/90 rounded-lg border border-amber-300 flex items-center gap-2 text-amber-950 text-xs">
-                              <BookOpen className="h-4 w-4 text-amber-800 flex-shrink-0" />
-                              <span>Vị trí trong SGK: <strong className="font-bold text-amber-950 underline decoration-amber-400">{mcCitation}</strong></span>
-                            </div>
-
-                            <div className="text-slate-800 leading-relaxed pl-4 bg-white/95 p-3 rounded-xl border border-amber-200/80 shadow-2xs">
-                              <MathText text={currentExplanation} />
-                            </div>
-                          </div>
+                          )}
                         </div>
                       );
                     })}
@@ -3309,18 +3317,24 @@ const AdminDashboard: React.FC<Props> = ({
                         </div>
                         <div className="space-y-2">
                           {tf.statements.map((s, sIdx) => {
+                            const isManualExam = Boolean(
+                              inspectingSubmission.result?.isManualUpload ||
+                              exams.find(e => e.id === inspectingSubmission.examId)?.test?.isManualUpload
+                            );
                             const letter = String.fromCharCode(97 + sIdx);
                             const tfKey = `tf_${qIdx}_${sIdx}`;
                             const isCorrectChoice = s.correctChoice;
-                            const sCitation =
-                              textbookPageOverrides[tfKey] ||
-                              (s as any).textbookPage ||
-                              findTextbookReferenceForQuestion(s.statementText, tf.scenario).fullCitation;
+                            const sCitation = isManualExam
+                              ? ''
+                              : (textbookPageOverrides[tfKey] ||
+                                (s as any).textbookPage ||
+                                findTextbookReferenceForQuestion(s.statementText, tf.scenario).fullCitation);
 
-                            const currentExpl =
-                              explanationOverrides[tfKey] ||
-                              s.explanation ||
-                              `Căn cứ theo nội dung tại ${sCitation}: Nhận định "${s.statementText}" là ${isCorrectChoice ? 'ĐÚNG' : 'SAI'}.`;
+                            const currentExpl = isManualExam
+                              ? ''
+                              : (explanationOverrides[tfKey] ||
+                                s.explanation ||
+                                `Căn cứ theo nội dung tại ${sCitation}: Nhận định "${s.statementText}" là ${isCorrectChoice ? 'ĐÚNG' : 'SAI'}.`);
                             const isLoadingThisExpl = loadingExplanationKey === tfKey;
 
                             return (
@@ -3347,43 +3361,45 @@ const AdminDashboard: React.FC<Props> = ({
                                   </div>
                                 </div>
 
-                                {/* Nội dung đáp án & giải thích căn cứ SGK và số trang cho nhận định */}
-                                <div className="pt-2 border-t border-slate-200/60 text-[11px] text-slate-700 bg-amber-50/80 p-2.5 rounded-lg border border-amber-200 space-y-1.5">
-                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                    <div className="flex items-center gap-1.5 font-bold text-amber-900">
-                                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 flex-shrink-0" />
-                                      <span>Nội dung đáp án đúng: Nhận định là {isCorrectChoice ? 'ĐÚNG' : 'SAI'}</span>
+                                {/* Nội dung đáp án đúng (ẩn giải thích & vị trí SGK nếu là đề tạo thủ công) */}
+                                {!isManualExam && (
+                                  <div className="pt-2 border-t border-slate-200/60 text-[11px] text-slate-700 bg-amber-50/80 p-2.5 rounded-lg border border-amber-200 space-y-1.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                      <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 flex-shrink-0" />
+                                        <span>Nội dung đáp án đúng: Nhận định là {isCorrectChoice ? 'ĐÚNG' : 'SAI'}</span>
+                                      </div>
+                                      <span className="text-[10px] font-semibold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 flex items-center gap-1">
+                                        <BookOpen className="h-3 w-3 text-amber-700 flex-shrink-0" />
+                                        <span>{sCitation}</span>
+                                      </span>
                                     </div>
-                                    <span className="text-[10px] font-semibold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 flex items-center gap-1">
-                                      <BookOpen className="h-3 w-3 text-amber-700 flex-shrink-0" />
-                                      <span>{sCitation}</span>
-                                    </span>
-                                  </div>
 
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-start gap-1 flex-1">
-                                      <Lightbulb className="h-3.5 w-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
-                                      <span className="text-slate-800 leading-relaxed"><MathText text={currentExpl} /></span>
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="flex items-start gap-1 flex-1">
+                                        <Lightbulb className="h-3.5 w-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
+                                        <span className="text-slate-800 leading-relaxed"><MathText text={currentExpl} /></span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={isLoadingThisExpl}
+                                        onClick={() =>
+                                          handleFetchExplanation(tfKey, {
+                                            questionText: tf.scenario,
+                                            statementText: s.statementText,
+                                            isTrue: isCorrectChoice,
+                                            type: 'tf',
+                                          })
+                                        }
+                                        className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 rounded text-[10px] font-semibold border border-slate-200 transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 shadow-2xs"
+                                        title="Tạo lời giải thích chi tiết hơn bằng AI dựa theo SGK"
+                                      >
+                                        <Sparkles className={`h-2.5 w-2.5 text-amber-500 ${isLoadingThisExpl ? 'animate-spin' : ''}`} />
+                                        <span>{isLoadingThisExpl ? '...' : 'AI giải thích'}</span>
+                                      </button>
                                     </div>
-                                    <button
-                                      type="button"
-                                      disabled={isLoadingThisExpl}
-                                      onClick={() =>
-                                        handleFetchExplanation(tfKey, {
-                                          questionText: tf.scenario,
-                                          statementText: s.statementText,
-                                          isTrue: isCorrectChoice,
-                                          type: 'tf',
-                                        })
-                                      }
-                                      className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 rounded text-[10px] font-semibold border border-slate-200 transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 shadow-2xs"
-                                      title="Tạo lời giải thích chi tiết hơn bằng AI dựa theo SGK"
-                                    >
-                                      <Sparkles className={`h-2.5 w-2.5 text-amber-500 ${isLoadingThisExpl ? 'animate-spin' : ''}`} />
-                                      <span>{isLoadingThisExpl ? '...' : 'AI giải thích'}</span>
-                                    </button>
                                   </div>
-                                </div>
+                                )}
                               </div>
                             );
                           })}

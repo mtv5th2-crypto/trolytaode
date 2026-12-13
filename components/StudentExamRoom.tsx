@@ -1925,8 +1925,8 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
                             })}
                           </div>
 
-                          {/* Explanation and textbook page if available */}
-                          {(item.textbookPage || item.explanation) && (
+                          {/* Explanation and textbook page if available (hidden for manual upload exams) */}
+                          {!(res.isManualUpload || exam?.test?.isManualUpload) && (item.textbookPage || item.explanation) && (
                             <div className="mt-2.5 p-2.5 bg-amber-50/90 rounded-lg border border-amber-200 text-xs text-slate-800 space-y-1">
                               {item.textbookPage && (
                                 <p className="font-semibold text-amber-950 flex items-center gap-1.5">
@@ -1993,7 +1993,7 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
                                     </div>
                                   </div>
 
-                                  {(st.textbookPage || st.explanation) && (
+                                  {!(res.isManualUpload || exam?.test?.isManualUpload) && (st.textbookPage || st.explanation) && (
                                     <div className="pt-1.5 border-t border-slate-200/60 text-[11px] text-slate-700 space-y-0.5">
                                       {st.textbookPage && (
                                         <p className="font-semibold text-amber-900 flex items-center gap-1">

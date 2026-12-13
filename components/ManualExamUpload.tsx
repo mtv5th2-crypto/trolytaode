@@ -181,6 +181,7 @@ export const ManualExamUpload: React.FC<Props> = ({
       
       const finalTitle = examTitle.trim() || cleanFileNameToTitle(file.name);
       testData.title = finalTitle || testData.title || 'ĐỀ KIỂM TRA TIN HỌC';
+      testData.isManualUpload = true;
       
       // Update global test state in App
       onTestCreated(testData);
