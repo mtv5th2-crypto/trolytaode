@@ -920,7 +920,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                   <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 pl-6 sm:pl-0">
                                     {/* Trắc nghiệm (TN) */}
                                     <div
-                                      className={`flex items-center rounded-lg border px-1.5 py-1 gap-1 ${
+                                      className={`flex items-center rounded-lg border px-2 py-1 gap-1.5 ${
                                         mcCount > 0
                                           ? 'bg-sky-50 border-sky-300'
                                           : 'bg-white border-slate-200'
@@ -928,7 +928,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                       title="Số câu Trắc nghiệm 4 lựa chọn (A, B, C, D)"
                                     >
                                       <span
-                                        className={`text-[10px] font-extrabold px-1 ${
+                                        className={`text-[11px] font-extrabold whitespace-nowrap ${
                                           mcCount > 0 ? 'text-sky-700' : 'text-slate-500'
                                         }`}
                                       >
@@ -946,10 +946,10 @@ const TestGeneratorForm: React.FC<Props> = ({
                                           )
                                         }
                                         disabled={mcCount === 0}
-                                        className="w-5 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30"
+                                        className="w-6 h-6 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 shrink-0"
                                         aria-label="Giảm TN"
                                       >
-                                        <Minus className="w-3 h-3" />
+                                        <Minus className="w-3.5 h-3.5" />
                                       </button>
                                       <input
                                         type="number"
@@ -965,8 +965,8 @@ const TestGeneratorForm: React.FC<Props> = ({
                                             parseInt(e.target.value, 10) || 0
                                           )
                                         }
-                                        className={`w-9 text-center text-xs font-bold bg-transparent focus:outline-none ${
-                                          mcCount > 0 ? 'text-sky-800' : 'text-slate-600'
+                                        className={`w-12 min-w-[48px] px-1.5 py-0.5 text-center text-sm font-extrabold tabular-nums bg-white/90 border border-slate-200/90 rounded focus:outline-none focus:ring-2 focus:ring-sky-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                          mcCount > 0 ? 'text-sky-800 border-sky-200' : 'text-slate-600'
                                         }`}
                                         aria-label={`Số câu trắc nghiệm cho ${chapterName}`}
                                       />
@@ -981,16 +981,16 @@ const TestGeneratorForm: React.FC<Props> = ({
                                             mcCount + 1
                                           )
                                         }
-                                        className="w-5 h-5 rounded flex items-center justify-center text-sky-700 hover:bg-sky-200/60"
+                                        className="w-6 h-6 rounded flex items-center justify-center text-sky-700 hover:bg-sky-200/60 shrink-0"
                                         aria-label="Tăng TN"
                                       >
-                                        <Plus className="w-3 h-3" />
+                                        <Plus className="w-3.5 h-3.5" />
                                       </button>
                                     </div>
 
                                     {/* Đúng/Sai (Đ/S) */}
                                     <div
-                                      className={`flex items-center rounded-lg border px-1.5 py-1 gap-1 ${
+                                      className={`flex items-center rounded-lg border px-2 py-1 gap-1.5 ${
                                         tfCount > 0
                                           ? 'bg-indigo-50 border-indigo-300'
                                           : 'bg-white border-slate-200'
@@ -998,7 +998,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                       title="Số câu Đúng/Sai (mỗi câu 1 tình huống + 4 ý)"
                                     >
                                       <span
-                                        className={`text-[10px] font-extrabold px-1 ${
+                                        className={`text-[11px] font-extrabold whitespace-nowrap ${
                                           tfCount > 0 ? 'text-indigo-700' : 'text-slate-500'
                                         }`}
                                       >
@@ -1016,10 +1016,10 @@ const TestGeneratorForm: React.FC<Props> = ({
                                           )
                                         }
                                         disabled={tfCount === 0}
-                                        className="w-5 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30"
+                                        className="w-6 h-6 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 shrink-0"
                                         aria-label="Giảm Đúng/Sai"
                                       >
-                                        <Minus className="w-3 h-3" />
+                                        <Minus className="w-3.5 h-3.5" />
                                       </button>
                                       <input
                                         type="number"
@@ -1035,8 +1035,8 @@ const TestGeneratorForm: React.FC<Props> = ({
                                             parseInt(e.target.value, 10) || 0
                                           )
                                         }
-                                        className={`w-8 text-center text-xs font-bold bg-transparent focus:outline-none ${
-                                          tfCount > 0 ? 'text-indigo-800' : 'text-slate-600'
+                                        className={`w-12 min-w-[48px] px-1.5 py-0.5 text-center text-sm font-extrabold tabular-nums bg-white/90 border border-slate-200/90 rounded focus:outline-none focus:ring-2 focus:ring-indigo-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                          tfCount > 0 ? 'text-indigo-800 border-indigo-200' : 'text-slate-600'
                                         }`}
                                         aria-label={`Số câu đúng sai cho ${chapterName}`}
                                       />
@@ -1051,16 +1051,16 @@ const TestGeneratorForm: React.FC<Props> = ({
                                             tfCount + 1
                                           )
                                         }
-                                        className="w-5 h-5 rounded flex items-center justify-center text-indigo-700 hover:bg-indigo-200/60"
+                                        className="w-6 h-6 rounded flex items-center justify-center text-indigo-700 hover:bg-indigo-200/60 shrink-0"
                                         aria-label="Tăng Đúng/Sai"
                                       >
-                                        <Plus className="w-3 h-3" />
+                                        <Plus className="w-3.5 h-3.5" />
                                       </button>
                                     </div>
 
                                     {/* Tự luận (TL) */}
                                     <div
-                                      className={`flex items-center rounded-lg border px-1.5 py-1 gap-1 ${
+                                      className={`flex items-center rounded-lg border px-2 py-1 gap-1.5 ${
                                         essayCount > 0
                                           ? 'bg-emerald-50 border-emerald-300'
                                           : 'bg-white border-slate-200'
@@ -1068,7 +1068,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                       title="Số câu Tự luận"
                                     >
                                       <span
-                                        className={`text-[10px] font-extrabold px-1 ${
+                                        className={`text-[11px] font-extrabold whitespace-nowrap ${
                                           essayCount > 0 ? 'text-emerald-700' : 'text-slate-500'
                                         }`}
                                       >
@@ -1086,10 +1086,10 @@ const TestGeneratorForm: React.FC<Props> = ({
                                           )
                                         }
                                         disabled={essayCount === 0}
-                                        className="w-5 h-5 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30"
+                                        className="w-6 h-6 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 shrink-0"
                                         aria-label="Giảm Tự luận"
                                       >
-                                        <Minus className="w-3 h-3" />
+                                        <Minus className="w-3.5 h-3.5" />
                                       </button>
                                       <input
                                         type="number"
@@ -1105,8 +1105,8 @@ const TestGeneratorForm: React.FC<Props> = ({
                                             parseInt(e.target.value, 10) || 0
                                           )
                                         }
-                                        className={`w-8 text-center text-xs font-bold bg-transparent focus:outline-none ${
-                                          essayCount > 0 ? 'text-emerald-800' : 'text-slate-600'
+                                        className={`w-12 min-w-[48px] px-1.5 py-0.5 text-center text-sm font-extrabold tabular-nums bg-white/90 border border-slate-200/90 rounded focus:outline-none focus:ring-2 focus:ring-emerald-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                          essayCount > 0 ? 'text-emerald-800 border-emerald-200' : 'text-slate-600'
                                         }`}
                                         aria-label={`Số câu tự luận cho ${chapterName}`}
                                       />
@@ -1121,10 +1121,10 @@ const TestGeneratorForm: React.FC<Props> = ({
                                             essayCount + 1
                                           )
                                         }
-                                        className="w-5 h-5 rounded flex items-center justify-center text-emerald-700 hover:bg-emerald-200/60"
+                                        className="w-6 h-6 rounded flex items-center justify-center text-emerald-700 hover:bg-emerald-200/60 shrink-0"
                                         aria-label="Tăng Tự luận"
                                       >
-                                        <Plus className="w-3 h-3" />
+                                        <Plus className="w-3.5 h-3.5" />
                                       </button>
                                     </div>
 
@@ -1153,12 +1153,12 @@ const TestGeneratorForm: React.FC<Props> = ({
 
                                 {/* Detailed Difficulty Breakdown Panel (when toggled) */}
                                 {isRowExpanded && (
-                                  <div className="mt-2.5 ml-6 p-2.5 bg-slate-50 border border-slate-200 rounded-lg grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                                  <div className="mt-2.5 ml-6 p-3 bg-slate-50 border border-slate-200 rounded-lg grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                                     <div>
                                       <p className="text-[11px] font-bold text-sky-800 mb-1.5">
                                         Trắc nghiệm 4 lựa chọn (theo mức độ):
                                       </p>
-                                      <div className="grid grid-cols-3 gap-1.5">
+                                      <div className="grid grid-cols-3 gap-2">
                                         <div>
                                           <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
                                             Nhận biết
@@ -1178,7 +1178,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                                 parseInt(e.target.value, 10) || 0
                                               )
                                             }
-                                            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-center font-bold text-slate-800"
+                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
                                           />
                                         </div>
                                         <div>
@@ -1200,7 +1200,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                                 parseInt(e.target.value, 10) || 0
                                               )
                                             }
-                                            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-center font-bold text-slate-800"
+                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
                                           />
                                         </div>
                                         <div>
@@ -1222,7 +1222,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                                 parseInt(e.target.value, 10) || 0
                                               )
                                             }
-                                            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-center font-bold text-slate-800"
+                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
                                           />
                                         </div>
                                       </div>
@@ -1232,7 +1232,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                       <p className="text-[11px] font-bold text-emerald-800 mb-1.5">
                                         Tự luận (theo mức độ):
                                       </p>
-                                      <div className="grid grid-cols-3 gap-1.5">
+                                      <div className="grid grid-cols-3 gap-2">
                                         <div>
                                           <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
                                             Nhận biết
@@ -1252,7 +1252,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                                 parseInt(e.target.value, 10) || 0
                                               )
                                             }
-                                            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-center font-bold text-slate-800"
+                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
                                           />
                                         </div>
                                         <div>
@@ -1274,7 +1274,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                                 parseInt(e.target.value, 10) || 0
                                               )
                                             }
-                                            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-center font-bold text-slate-800"
+                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
                                           />
                                         </div>
                                         <div>
@@ -1296,7 +1296,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                                                 parseInt(e.target.value, 10) || 0
                                               )
                                             }
-                                            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-center font-bold text-slate-800"
+                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
                                           />
                                         </div>
                                       </div>
@@ -1380,7 +1380,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                   id="duration"
                   value={duration}
                   onChange={(e) => setDuration(Math.max(15, parseInt(e.target.value, 10) || 15))}
-                  className="w-20 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 font-bold text-center text-sm"
+                  className="w-24 px-3 py-1.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 font-extrabold text-center text-sm tabular-nums"
                   min="15"
                   step="5"
                 />
