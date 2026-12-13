@@ -12,7 +12,6 @@ import {
   ChevronDown,
   ChevronRight,
   Search,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Clock,
@@ -81,8 +80,6 @@ const TestGeneratorForm: React.FC<Props> = ({
   // Search, filter & display controls
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [onlySelectedFilter, setOnlySelectedFilter] = useState<boolean>(false);
-  const [showDifficultyDetail, setShowDifficultyDetail] = useState<boolean>(false);
-  const [expandedRowKeys, setExpandedRowKeys] = useState<Record<string, boolean>>({});
   const [collapsedTopics, setCollapsedTopics] = useState<Record<string, boolean>>({});
   const [showTextbookDrawer, setShowTextbookDrawer] = useState<boolean>(false);
 
@@ -645,21 +642,6 @@ const TestGeneratorForm: React.FC<Props> = ({
                   <span>Đã chọn ({selectedLessonsInCurrentGrade})</span>
                 </button>
 
-                {/* Toggle Quick vs Detailed NB/TH/VD */}
-                <button
-                  type="button"
-                  onClick={() => setShowDifficultyDetail((prev) => !prev)}
-                  className={`px-2.5 py-2 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 ${
-                    showDifficultyDetail
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                      : 'bg-white text-slate-700 border-slate-300 hover:border-indigo-400'
-                  }`}
-                  title="Chuyển giữa chọn nhanh theo dạng câu hỏi và chọn chi tiết mức độ Nhận biết / Thông hiểu / Vận dụng"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{showDifficultyDetail ? 'Đang hiện NB/TH/VD' : 'Chi tiết NB/TH/VD'}</span>
-                </button>
-
                 {/* Expand / Collapse all */}
                 <button
                   type="button"
@@ -759,11 +741,11 @@ const TestGeneratorForm: React.FC<Props> = ({
                           : 'border-slate-200 bg-white'
                       }`}
                     >
-                      {/* Topic Header */}
+                      {/* Topic Header: Chủ đề — Số bài — Tổng câu */}
                       <div
-                        className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none transition ${
+                        className={`px-4 py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none transition ${
                           topicTotal > 0
-                            ? 'bg-gradient-to-r from-sky-50 to-indigo-50/60 border-b border-sky-200/80'
+                            ? 'bg-sky-50/75 border-b border-sky-200/80'
                             : 'bg-slate-50 hover:bg-slate-100/80 border-b border-slate-200/80'
                         }`}
                         onClick={() =>
@@ -773,24 +755,35 @@ const TestGeneratorForm: React.FC<Props> = ({
                           }))
                         }
                       >
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           {isCollapsed ? (
                             <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                           ) : (
                             <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
                           )}
                           <div className="min-w-0">
-                            <h3 className="text-xs sm:text-sm font-bold text-slate-800 leading-snug">
+                            <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
                               {topicName}
                             </h3>
-                            <p className="text-[11px] text-slate-500">
-                              {numberedLessonCount} bài học SGK
+                            <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                              <span>{numberedLessonCount} bài học SGK</span>
+                              <span className="mx-1.5">·</span>
+                              <span className={topicTotal > 0 ? 'font-bold text-sky-700' : 'text-slate-500'}>
+                                Tổng: {topicTotal} câu
+                              </span>
                               {topicTotal > 0 && (
-                                <span className="ml-2 font-semibold text-sky-700">
-                                  • Đang chọn: {topicMC > 0 ? `${topicMC} TN` : ''}
-                                  {topicTF > 0 ? `${topicMC > 0 ? ' • ' : ''}${topicTF} Đ/S` : ''}
-                                  {topicEssay > 0 ? `${topicMC + topicTF > 0 ? ' • ' : ''}${topicEssay} TL` : ''}
-                                </span>
+                                <>
+                                  <span className="mx-1.5">·</span>
+                                  <span className="text-slate-600">
+                                    {[
+                                      topicMC > 0 ? `${topicMC} TN` : '',
+                                      topicTF > 0 ? `${topicTF} Đ/S` : '',
+                                      topicEssay > 0 ? `${topicEssay} TL` : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' / ')}
+                                  </span>
+                                </>
                               )}
                             </p>
                           </div>
@@ -804,7 +797,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => addOneMCToTopic(topicName)}
-                            className="text-[11px] font-bold px-2 py-1 rounded-md bg-white border border-sky-200 text-sky-700 hover:bg-sky-600 hover:text-white transition shadow-2xs"
+                            className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-white border border-sky-200 text-sky-700 hover:bg-sky-600 hover:text-white transition shadow-2xs"
                             title="Cộng thêm 1 câu Trắc nghiệm cho mỗi bài trong chủ đề này"
                           >
                             +1 TN/bài
@@ -813,7 +806,7 @@ const TestGeneratorForm: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => clearTopicBlocks(topicName)}
-                              className="text-[11px] font-semibold px-2 py-1 rounded-md bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 transition"
+                              className="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 transition"
                               title="Xóa hết câu hỏi đã chọn trong chủ đề này"
                             >
                               Bỏ chọn
@@ -824,7 +817,7 @@ const TestGeneratorForm: React.FC<Props> = ({
 
                       {/* Lessons List inside Topic */}
                       {!isCollapsed && (
-                        <div className="divide-y divide-slate-100">
+                        <div className="divide-y divide-slate-200/80">
                           {chapters.map((chapterName) => {
                             const rowKey = makeBlockKey(grade, topicName, chapterName);
                             const block = blockMap.get(rowKey);
@@ -834,23 +827,22 @@ const TestGeneratorForm: React.FC<Props> = ({
                             const totalRow = mcCount + tfCount + essayCount;
                             const isChecked = totalRow > 0;
                             const isAllTopicOption = /tất cả các bài/i.test(chapterName);
-                            const isRowExpanded = showDifficultyDetail || Boolean(expandedRowKeys[rowKey]);
                             const ref = getLessonTextbookReference(grade, topicName, chapterName);
 
                             return (
                               <div
                                 key={rowKey}
-                                className={`px-3.5 py-2.5 transition ${
+                                className={`p-3.5 sm:px-4 sm:py-3.5 space-y-2.5 transition ${
                                   isChecked
-                                    ? 'bg-sky-50/45'
+                                    ? 'bg-sky-50/35'
                                     : isAllTopicOption
-                                    ? 'bg-slate-50/60 hover:bg-slate-50'
-                                    : 'hover:bg-slate-50/80'
+                                    ? 'bg-slate-50/50 hover:bg-slate-50/80'
+                                    : 'bg-white hover:bg-slate-50/50'
                                 }`}
                               >
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                  {/* Checkbox + Lesson Title */}
-                                  <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                                {/* 1/ HÀNG 1: Chủ đề (ngữ cảnh) - Tên bài - Tổng câu */}
+                                <div className="flex items-start sm:items-center justify-between gap-3">
+                                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
                                     <button
                                       type="button"
                                       onClick={() => toggleLessonSelection(grade, topicName, chapterName)}
@@ -869,15 +861,15 @@ const TestGeneratorForm: React.FC<Props> = ({
                                       )}
                                     </button>
                                     <div className="min-w-0 flex-1">
-                                      <div className="flex flex-wrap items-center gap-1.5">
+                                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                                         <span
                                           onClick={() => toggleLessonSelection(grade, topicName, chapterName)}
-                                          className={`text-xs sm:text-[13px] cursor-pointer leading-snug ${
+                                          className={`text-xs sm:text-sm cursor-pointer leading-snug ${
                                             isAllTopicOption
                                               ? 'font-bold text-indigo-700'
                                               : isChecked
                                               ? 'font-bold text-slate-900'
-                                              : 'font-medium text-slate-700'
+                                              : 'font-semibold text-slate-800'
                                           }`}
                                         >
                                           {isAllTopicOption
@@ -885,424 +877,354 @@ const TestGeneratorForm: React.FC<Props> = ({
                                             : chapterName}
                                         </span>
                                         {!isAllTopicOption && ref.pageRange && (
-                                          <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                                            {ref.pageRange}
+                                          <span className="text-[11px] text-slate-400 tabular-nums">
+                                            · {ref.pageRange}
                                           </span>
                                         )}
                                       </div>
-                                      {isChecked && !isRowExpanded && (
-                                        <p className="text-[10px] text-slate-500 mt-0.5">
-                                          {mcCount > 0 && (
-                                            <span className="mr-2">
-                                              TN: {block!.numMultipleChoice.knowledge}B ·{' '}
-                                              {block!.numMultipleChoice.comprehension}H ·{' '}
-                                              {block!.numMultipleChoice.application}V
-                                            </span>
-                                          )}
-                                          {tfCount > 0 && (
-                                            <span className="mr-2 text-indigo-600 font-medium">
-                                              Đ/S: {tfCount} câu ({tfCount * 4} ý)
-                                            </span>
-                                          )}
-                                          {essayCount > 0 && (
-                                            <span className="text-emerald-700 font-medium">
-                                              TL: {block!.numEssay.knowledge}B ·{' '}
-                                              {block!.numEssay.comprehension}H ·{' '}
-                                              {block!.numEssay.application}V
-                                            </span>
-                                          )}
-                                        </p>
-                                      )}
                                     </div>
                                   </div>
 
-                                  {/* Inline Question Type & Count Pickers */}
-                                  <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 pl-6 sm:pl-0">
-                                    {/* Trắc nghiệm (TN) */}
-                                    <div
-                                      className={`flex items-center rounded-lg border px-2 py-1 gap-1.5 ${
-                                        mcCount > 0
-                                          ? 'bg-sky-50 border-sky-300'
-                                          : 'bg-white border-slate-200'
+                                  {/* Tổng câu của bài học */}
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span
+                                      className={`text-xs font-bold tabular-nums px-2.5 py-1 rounded-md border ${
+                                        totalRow > 0
+                                          ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                          : 'bg-slate-50 text-slate-400 border-slate-200'
                                       }`}
-                                      title="Số câu Trắc nghiệm 4 lựa chọn (A, B, C, D)"
                                     >
-                                      <span
-                                        className={`text-[11px] font-extrabold whitespace-nowrap ${
-                                          mcCount > 0 ? 'text-sky-700' : 'text-slate-500'
-                                        }`}
-                                      >
-                                        TN
-                                      </span>
+                                      Tổng: {totalRow} câu
+                                    </span>
+                                    {totalRow > 0 && (
                                       <button
                                         type="button"
                                         onClick={() =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'mc',
-                                            mcCount - 1
-                                          )
+                                          updateBlocks((prev) => prev.filter((b) => b.id !== block?.id))
                                         }
-                                        disabled={mcCount === 0}
-                                        className="w-6 h-6 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 shrink-0"
-                                        aria-label="Giảm TN"
+                                        className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                        title="Xóa hết câu hỏi của bài này"
+                                        aria-label={`Xóa câu hỏi của ${chapterName}`}
                                       >
-                                        <Minus className="w-3.5 h-3.5" />
-                                      </button>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        max={60}
-                                        value={mcCount}
-                                        onChange={(e) =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'mc',
-                                            parseInt(e.target.value, 10) || 0
-                                          )
-                                        }
-                                        className={`w-12 min-w-[48px] px-1.5 py-0.5 text-center text-sm font-extrabold tabular-nums bg-white/90 border border-slate-200/90 rounded focus:outline-none focus:ring-2 focus:ring-sky-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                                          mcCount > 0 ? 'text-sky-800 border-sky-200' : 'text-slate-600'
-                                        }`}
-                                        aria-label={`Số câu trắc nghiệm cho ${chapterName}`}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'mc',
-                                            mcCount + 1
-                                          )
-                                        }
-                                        className="w-6 h-6 rounded flex items-center justify-center text-sky-700 hover:bg-sky-200/60 shrink-0"
-                                        aria-label="Tăng TN"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-
-                                    {/* Đúng/Sai (Đ/S) */}
-                                    <div
-                                      className={`flex items-center rounded-lg border px-2 py-1 gap-1.5 ${
-                                        tfCount > 0
-                                          ? 'bg-indigo-50 border-indigo-300'
-                                          : 'bg-white border-slate-200'
-                                      }`}
-                                      title="Số câu Đúng/Sai (mỗi câu 1 tình huống + 4 ý)"
-                                    >
-                                      <span
-                                        className={`text-[11px] font-extrabold whitespace-nowrap ${
-                                          tfCount > 0 ? 'text-indigo-700' : 'text-slate-500'
-                                        }`}
-                                      >
-                                        Đ/S
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'tf',
-                                            tfCount - 1
-                                          )
-                                        }
-                                        disabled={tfCount === 0}
-                                        className="w-6 h-6 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 shrink-0"
-                                        aria-label="Giảm Đúng/Sai"
-                                      >
-                                        <Minus className="w-3.5 h-3.5" />
-                                      </button>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        max={20}
-                                        value={tfCount}
-                                        onChange={(e) =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'tf',
-                                            parseInt(e.target.value, 10) || 0
-                                          )
-                                        }
-                                        className={`w-12 min-w-[48px] px-1.5 py-0.5 text-center text-sm font-extrabold tabular-nums bg-white/90 border border-slate-200/90 rounded focus:outline-none focus:ring-2 focus:ring-indigo-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                                          tfCount > 0 ? 'text-indigo-800 border-indigo-200' : 'text-slate-600'
-                                        }`}
-                                        aria-label={`Số câu đúng sai cho ${chapterName}`}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'tf',
-                                            tfCount + 1
-                                          )
-                                        }
-                                        className="w-6 h-6 rounded flex items-center justify-center text-indigo-700 hover:bg-indigo-200/60 shrink-0"
-                                        aria-label="Tăng Đúng/Sai"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-
-                                    {/* Tự luận (TL) */}
-                                    <div
-                                      className={`flex items-center rounded-lg border px-2 py-1 gap-1.5 ${
-                                        essayCount > 0
-                                          ? 'bg-emerald-50 border-emerald-300'
-                                          : 'bg-white border-slate-200'
-                                      }`}
-                                      title="Số câu Tự luận"
-                                    >
-                                      <span
-                                        className={`text-[11px] font-extrabold whitespace-nowrap ${
-                                          essayCount > 0 ? 'text-emerald-700' : 'text-slate-500'
-                                        }`}
-                                      >
-                                        TL
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'essay',
-                                            essayCount - 1
-                                          )
-                                        }
-                                        disabled={essayCount === 0}
-                                        className="w-6 h-6 rounded flex items-center justify-center text-slate-500 hover:bg-slate-200/70 disabled:opacity-30 shrink-0"
-                                        aria-label="Giảm Tự luận"
-                                      >
-                                        <Minus className="w-3.5 h-3.5" />
-                                      </button>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        max={20}
-                                        value={essayCount}
-                                        onChange={(e) =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'essay',
-                                            parseInt(e.target.value, 10) || 0
-                                          )
-                                        }
-                                        className={`w-12 min-w-[48px] px-1.5 py-0.5 text-center text-sm font-extrabold tabular-nums bg-white/90 border border-slate-200/90 rounded focus:outline-none focus:ring-2 focus:ring-emerald-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                                          essayCount > 0 ? 'text-emerald-800 border-emerald-200' : 'text-slate-600'
-                                        }`}
-                                        aria-label={`Số câu tự luận cho ${chapterName}`}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setLessonQuickCounts(
-                                            grade,
-                                            topicName,
-                                            chapterName,
-                                            'essay',
-                                            essayCount + 1
-                                          )
-                                        }
-                                        className="w-6 h-6 rounded flex items-center justify-center text-emerald-700 hover:bg-emerald-200/60 shrink-0"
-                                        aria-label="Tăng Tự luận"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-
-                                    {/* Per-row Difficulty Detail Toggle */}
-                                    {!showDifficultyDetail && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setExpandedRowKeys((prev) => ({
-                                            ...prev,
-                                            [rowKey]: !prev[rowKey],
-                                          }))
-                                        }
-                                        className={`p-1.5 rounded-lg border transition ${
-                                          expandedRowKeys[rowKey]
-                                            ? 'bg-indigo-600 text-white border-indigo-600'
-                                            : 'bg-white text-slate-400 border-slate-200 hover:text-indigo-600 hover:border-indigo-300'
-                                        }`}
-                                        title="Chỉnh chi tiết mức độ Nhận biết / Thông hiểu / Vận dụng cho bài này"
-                                      >
-                                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                                        <X className="w-4 h-4" />
                                       </button>
                                     )}
                                   </div>
                                 </div>
 
-                                {/* Detailed Difficulty Breakdown Panel (when toggled) */}
-                                {isRowExpanded && (
-                                  <div className="mt-2.5 ml-6 p-3 bg-slate-50 border border-slate-200 rounded-lg grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                                    <div>
-                                      <p className="text-[11px] font-bold text-sky-800 mb-1.5">
-                                        Trắc nghiệm 4 lựa chọn (theo mức độ):
-                                      </p>
-                                      <div className="grid grid-cols-3 gap-2">
-                                        <div>
-                                          <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
-                                            Nhận biết
-                                          </span>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={40}
-                                            value={block?.numMultipleChoice.knowledge || 0}
-                                            onChange={(e) =>
-                                              setLessonDifficultyCount(
-                                                grade,
-                                                topicName,
-                                                chapterName,
-                                                'numMultipleChoice',
-                                                'knowledge',
-                                                parseInt(e.target.value, 10) || 0
-                                              )
-                                            }
-                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
-                                          />
-                                        </div>
-                                        <div>
-                                          <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
-                                            Thông hiểu
-                                          </span>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={40}
-                                            value={block?.numMultipleChoice.comprehension || 0}
-                                            onChange={(e) =>
-                                              setLessonDifficultyCount(
-                                                grade,
-                                                topicName,
-                                                chapterName,
-                                                'numMultipleChoice',
-                                                'comprehension',
-                                                parseInt(e.target.value, 10) || 0
-                                              )
-                                            }
-                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
-                                          />
-                                        </div>
-                                        <div>
-                                          <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
-                                            Vận dụng
-                                          </span>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={40}
-                                            value={block?.numMultipleChoice.application || 0}
-                                            onChange={(e) =>
-                                              setLessonDifficultyCount(
-                                                grade,
-                                                topicName,
-                                                chapterName,
-                                                'numMultipleChoice',
-                                                'application',
-                                                parseInt(e.target.value, 10) || 0
-                                              )
-                                            }
-                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
-                                          />
-                                        </div>
-                                      </div>
+                                {/* 2/ HÀNG 2: Dạng câu hỏi — Mức độ — Số câu (phân bố các ô đều, thẳng hàng, dễ nhìn) */}
+                                <div
+                                  className={
+                                    isFullWidth
+                                      ? 'pl-6 grid grid-cols-1 md:grid-cols-[1.45fr_0.78fr_1.45fr] gap-2.5'
+                                      : 'pl-6 grid grid-cols-1 gap-2'
+                                  }
+                                >
+                                  {/* Nhóm 1: Trắc nghiệm (Mức độ: Nhận biết / Thông hiểu / Vận dụng) */}
+                                  <div
+                                    className={`rounded-lg border p-2.5 transition ${
+                                      mcCount > 0
+                                        ? 'bg-sky-50/70 border-sky-300'
+                                        : 'bg-slate-50/75 border-slate-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between mb-2">
+                                      <span
+                                        className={`text-xs font-bold ${
+                                          mcCount > 0 ? 'text-sky-800' : 'text-slate-700'
+                                        }`}
+                                      >
+                                        Trắc nghiệm
+                                      </span>
+                                      <span
+                                        className={`text-xs font-bold tabular-nums ${
+                                          mcCount > 0 ? 'text-sky-700' : 'text-slate-400'
+                                        }`}
+                                      >
+                                        {mcCount} câu
+                                      </span>
                                     </div>
-
-                                    <div>
-                                      <p className="text-[11px] font-bold text-emerald-800 mb-1.5">
-                                        Tự luận (theo mức độ):
-                                      </p>
-                                      <div className="grid grid-cols-3 gap-2">
-                                        <div>
-                                          <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
-                                            Nhận biết
-                                          </span>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={20}
-                                            value={block?.numEssay.knowledge || 0}
-                                            onChange={(e) =>
-                                              setLessonDifficultyCount(
-                                                grade,
-                                                topicName,
-                                                chapterName,
-                                                'numEssay',
-                                                'knowledge',
-                                                parseInt(e.target.value, 10) || 0
-                                              )
-                                            }
-                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
-                                          />
-                                        </div>
-                                        <div>
-                                          <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
-                                            Thông hiểu
-                                          </span>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={20}
-                                            value={block?.numEssay.comprehension || 0}
-                                            onChange={(e) =>
-                                              setLessonDifficultyCount(
-                                                grade,
-                                                topicName,
-                                                chapterName,
-                                                'numEssay',
-                                                'comprehension',
-                                                parseInt(e.target.value, 10) || 0
-                                              )
-                                            }
-                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
-                                          />
-                                        </div>
-                                        <div>
-                                          <span className="block text-[10px] text-slate-500 font-medium mb-0.5">
-                                            Vận dụng
-                                          </span>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={20}
-                                            value={block?.numEssay.application || 0}
-                                            onChange={(e) =>
-                                              setLessonDifficultyCount(
-                                                grade,
-                                                topicName,
-                                                chapterName,
-                                                'numEssay',
-                                                'application',
-                                                parseInt(e.target.value, 10) || 0
-                                              )
-                                            }
-                                            className="w-full min-w-[54px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-center text-sm font-bold tabular-nums text-slate-800"
-                                          />
-                                        </div>
+                                    <div className="grid grid-cols-3 gap-2">
+                                      <div>
+                                        <span className="block text-[11px] font-medium text-slate-500 text-center mb-1">
+                                          Nhận biết
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={40}
+                                          value={block?.numMultipleChoice.knowledge || 0}
+                                          onChange={(e) =>
+                                            setLessonDifficultyCount(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'numMultipleChoice',
+                                              'knowledge',
+                                              parseInt(e.target.value, 10) || 0
+                                            )
+                                          }
+                                          className={`w-full h-9 px-2 bg-white border rounded-md text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                            (block?.numMultipleChoice.knowledge || 0) > 0
+                                              ? 'border-sky-300 text-sky-900'
+                                              : 'border-slate-300 text-slate-600'
+                                          }`}
+                                          aria-label={`Trắc nghiệm Nhận biết - ${chapterName}`}
+                                        />
+                                      </div>
+                                      <div>
+                                        <span className="block text-[11px] font-medium text-slate-500 text-center mb-1">
+                                          Thông hiểu
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={40}
+                                          value={block?.numMultipleChoice.comprehension || 0}
+                                          onChange={(e) =>
+                                            setLessonDifficultyCount(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'numMultipleChoice',
+                                              'comprehension',
+                                              parseInt(e.target.value, 10) || 0
+                                            )
+                                          }
+                                          className={`w-full h-9 px-2 bg-white border rounded-md text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                            (block?.numMultipleChoice.comprehension || 0) > 0
+                                              ? 'border-sky-300 text-sky-900'
+                                              : 'border-slate-300 text-slate-600'
+                                          }`}
+                                          aria-label={`Trắc nghiệm Thông hiểu - ${chapterName}`}
+                                        />
+                                      </div>
+                                      <div>
+                                        <span className="block text-[11px] font-medium text-slate-500 text-center mb-1">
+                                          Vận dụng
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={40}
+                                          value={block?.numMultipleChoice.application || 0}
+                                          onChange={(e) =>
+                                            setLessonDifficultyCount(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'numMultipleChoice',
+                                              'application',
+                                              parseInt(e.target.value, 10) || 0
+                                            )
+                                          }
+                                          className={`w-full h-9 px-2 bg-white border rounded-md text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                            (block?.numMultipleChoice.application || 0) > 0
+                                              ? 'border-sky-300 text-sky-900'
+                                              : 'border-slate-300 text-slate-600'
+                                          }`}
+                                          aria-label={`Trắc nghiệm Vận dụng - ${chapterName}`}
+                                        />
                                       </div>
                                     </div>
                                   </div>
-                                )}
+
+                                  {/* Nhóm 2: Đúng / Sai (Số câu) */}
+                                  <div
+                                    className={`rounded-lg border p-2.5 flex flex-col justify-between transition ${
+                                      tfCount > 0
+                                        ? 'bg-indigo-50/70 border-indigo-300'
+                                        : 'bg-slate-50/75 border-slate-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between mb-2">
+                                      <span
+                                        className={`text-xs font-bold ${
+                                          tfCount > 0 ? 'text-indigo-800' : 'text-slate-700'
+                                        }`}
+                                      >
+                                        Đúng / Sai
+                                      </span>
+                                      <span
+                                        className={`text-xs font-bold tabular-nums ${
+                                          tfCount > 0 ? 'text-indigo-700' : 'text-slate-400'
+                                        }`}
+                                      >
+                                        {tfCount} câu
+                                      </span>
+                                    </div>
+                                    <div>
+                                      <span className="block text-[11px] font-medium text-slate-500 text-center mb-1">
+                                        Số câu (4 ý)
+                                      </span>
+                                      <div className="flex items-center justify-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setLessonQuickCounts(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'tf',
+                                              tfCount - 1
+                                            )
+                                          }
+                                          disabled={tfCount === 0}
+                                          className="w-8 h-9 rounded-md border border-slate-300 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-35 shrink-0"
+                                          aria-label="Giảm Đúng/Sai"
+                                        >
+                                          <Minus className="w-3.5 h-3.5" />
+                                        </button>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={20}
+                                          value={tfCount}
+                                          onChange={(e) =>
+                                            setLessonQuickCounts(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'tf',
+                                              parseInt(e.target.value, 10) || 0
+                                            )
+                                          }
+                                          className={`w-14 h-9 px-2 bg-white border rounded-md text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                            tfCount > 0
+                                              ? 'border-indigo-300 text-indigo-900'
+                                              : 'border-slate-300 text-slate-600'
+                                          }`}
+                                          aria-label={`Số câu Đúng/Sai - ${chapterName}`}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setLessonQuickCounts(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'tf',
+                                              tfCount + 1
+                                            )
+                                          }
+                                          className="w-8 h-9 rounded-md border border-indigo-200 bg-white flex items-center justify-center text-indigo-700 hover:bg-indigo-100 shrink-0"
+                                          aria-label="Tăng Đúng/Sai"
+                                        >
+                                          <Plus className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Nhóm 3: Tự luận (Mức độ: Nhận biết / Thông hiểu / Vận dụng) */}
+                                  <div
+                                    className={`rounded-lg border p-2.5 transition ${
+                                      essayCount > 0
+                                        ? 'bg-emerald-50/70 border-emerald-300'
+                                        : 'bg-slate-50/75 border-slate-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between mb-2">
+                                      <span
+                                        className={`text-xs font-bold ${
+                                          essayCount > 0 ? 'text-emerald-800' : 'text-slate-700'
+                                        }`}
+                                      >
+                                        Tự luận
+                                      </span>
+                                      <span
+                                        className={`text-xs font-bold tabular-nums ${
+                                          essayCount > 0 ? 'text-emerald-700' : 'text-slate-400'
+                                        }`}
+                                      >
+                                        {essayCount} câu
+                                      </span>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-2">
+                                      <div>
+                                        <span className="block text-[11px] font-medium text-slate-500 text-center mb-1">
+                                          Nhận biết
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={20}
+                                          value={block?.numEssay.knowledge || 0}
+                                          onChange={(e) =>
+                                            setLessonDifficultyCount(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'numEssay',
+                                              'knowledge',
+                                              parseInt(e.target.value, 10) || 0
+                                            )
+                                          }
+                                          className={`w-full h-9 px-2 bg-white border rounded-md text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                            (block?.numEssay.knowledge || 0) > 0
+                                              ? 'border-emerald-300 text-emerald-900'
+                                              : 'border-slate-300 text-slate-600'
+                                          }`}
+                                          aria-label={`Tự luận Nhận biết - ${chapterName}`}
+                                        />
+                                      </div>
+                                      <div>
+                                        <span className="block text-[11px] font-medium text-slate-500 text-center mb-1">
+                                          Thông hiểu
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={20}
+                                          value={block?.numEssay.comprehension || 0}
+                                          onChange={(e) =>
+                                            setLessonDifficultyCount(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'numEssay',
+                                              'comprehension',
+                                              parseInt(e.target.value, 10) || 0
+                                            )
+                                          }
+                                          className={`w-full h-9 px-2 bg-white border rounded-md text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                            (block?.numEssay.comprehension || 0) > 0
+                                              ? 'border-emerald-300 text-emerald-900'
+                                              : 'border-slate-300 text-slate-600'
+                                          }`}
+                                          aria-label={`Tự luận Thông hiểu - ${chapterName}`}
+                                        />
+                                      </div>
+                                      <div>
+                                        <span className="block text-[11px] font-medium text-slate-500 text-center mb-1">
+                                          Vận dụng
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={20}
+                                          value={block?.numEssay.application || 0}
+                                          onChange={(e) =>
+                                            setLessonDifficultyCount(
+                                              grade,
+                                              topicName,
+                                              chapterName,
+                                              'numEssay',
+                                              'application',
+                                              parseInt(e.target.value, 10) || 0
+                                            )
+                                          }
+                                          className={`w-full h-9 px-2 bg-white border rounded-md text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                            (block?.numEssay.application || 0) > 0
+                                              ? 'border-emerald-300 text-emerald-900'
+                                              : 'border-slate-300 text-slate-600'
+                                          }`}
+                                          aria-label={`Tự luận Vận dụng - ${chapterName}`}
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
                               </div>
                             );
                           })}
@@ -1452,49 +1374,69 @@ const TestGeneratorForm: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Selected Lessons List */}
+              {/* Selected Lessons List: 1/ Chủ đề - Tên bài - Tổng câu | 2/ Dạng câu hỏi, mức độ, số câu */}
               {contentBlocks.length === 0 ? (
                 <div className="p-4 text-center bg-slate-50 border border-dashed border-slate-200 rounded-lg text-xs text-slate-500">
                   Chọn số câu hỏi trực tiếp ở danh sách Chủ đề &amp; Tên bài bên cạnh để thêm vào đề.
                 </div>
               ) : (
-                <ul className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {contentBlocks.map((block) => {
                     const totalMC = sumDifficulty(block.numMultipleChoice);
                     const totalEssay = sumDifficulty(block.numEssay);
+                    const totalBlock = totalMC + (block.numTrueFalse || 0) + totalEssay;
                     return (
                       <li
                         key={block.id}
-                        className="flex items-center justify-between gap-2 bg-slate-50 px-2.5 py-2 rounded-lg border border-slate-200 text-xs"
+                        className="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200 text-xs space-y-2"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] font-bold bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded shrink-0">
-                              {block.grade}
-                            </span>
-                            <span className="font-semibold text-slate-800 truncate">
+                        {/* 1/ Chủ đề - Tên bài - Tổng câu */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {block.grade} · {block.topic}
+                            </div>
+                            <div className="font-bold text-slate-900 leading-snug mt-0.5">
                               {block.chapter}
-                            </span>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            {[
-                              totalMC > 0 ? `${totalMC} TN` : '',
-                              block.numTrueFalse > 0 ? `${block.numTrueFalse} Đ/S` : '',
-                              totalEssay > 0 ? `${totalEssay} TL` : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' • ')}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="text-[11px] font-bold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded tabular-nums">
+                              Tổng: {totalBlock} câu
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveContentBlock(block.id)}
+                              className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 transition"
+                              title="Xóa bài này khỏi đề"
+                              aria-label={`Xóa ${block.chapter}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveContentBlock(block.id)}
-                          className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 transition shrink-0"
-                          title="Xóa bài này khỏi đề"
-                          aria-label={`Xóa ${block.chapter}`}
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
+
+                        {/* 2/ Dạng câu hỏi, mức độ, số câu */}
+                        <div className="grid grid-cols-3 gap-1.5 text-[11px] pt-1.5 border-t border-slate-200/70">
+                          <div className="bg-white rounded border border-slate-200/80 px-2 py-1">
+                            <div className="font-bold text-sky-800 tabular-nums">TN: {totalMC}</div>
+                            <div className="text-[10px] text-slate-500 tabular-nums">
+                              {block.numMultipleChoice.knowledge}B · {block.numMultipleChoice.comprehension}H · {block.numMultipleChoice.application}V
+                            </div>
+                          </div>
+                          <div className="bg-white rounded border border-slate-200/80 px-2 py-1">
+                            <div className="font-bold text-indigo-800 tabular-nums">Đ/S: {block.numTrueFalse}</div>
+                            <div className="text-[10px] text-slate-500 tabular-nums">
+                              {block.numTrueFalse * 4} ý
+                            </div>
+                          </div>
+                          <div className="bg-white rounded border border-slate-200/80 px-2 py-1">
+                            <div className="font-bold text-emerald-800 tabular-nums">TL: {totalEssay}</div>
+                            <div className="text-[10px] text-slate-500 tabular-nums">
+                              {block.numEssay.knowledge}B · {block.numEssay.comprehension}H · {block.numEssay.application}V
+                            </div>
+                          </div>
+                        </div>
                       </li>
                     );
                   })}
