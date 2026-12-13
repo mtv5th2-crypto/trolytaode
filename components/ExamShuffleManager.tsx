@@ -16,12 +16,18 @@ import {
   printAllShuffledVariants, 
   printAnswerKeyMatrix 
 } from '../utils/shuffledExamPrint';
-import { 
+import {
   generateDocx,
   generateVariantDocx,
   generateCombinedAllVariantsDocx,
   generateAnswerKeyMatrixDocx
 } from '../utils/docxGenerator';
+import {
+  getExamOfficialMeta,
+  computeExamSectionPoints,
+  formatPointsVi,
+  getOptionLayoutColumns,
+} from '../utils/examFormatHelpers';
 import FileSaver from 'file-saver';
 import { SAMPLE_INFORMATICS_TEST } from '../data/sampleExam';
 import { MathText } from './MathText';
@@ -314,7 +320,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
     setShowWordDownloadMenu(false);
     try {
       const blob = await generateCombinedAllVariantsDocx(variants, {
-        schoolName: 'SỞ GIÁO DỤC VÀ ĐÀO TẠO',
+        schoolName: 'TRƯỜNG THPT TỊNH BIÊN',
         masterTitle: test?.title || 'ĐỀ KIỂM TRA ĐỊNH KỲ',
       });
       const filename = `Tron_bo_${variants.length}_MaDe_${test?.title?.replace(/\s+/g, '_') || 'De_thi'}.docx`;
@@ -337,7 +343,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
       showToast(`Bắt đầu tải ${variants.length} file Word mã đề...`);
       for (let i = 0; i < variants.length; i++) {
         const v = variants[i];
-        const blob = await generateVariantDocx(v, { schoolName: 'SỞ GIÁO DỤC VÀ ĐÀO TẠO', includeAnswers: false });
+        const blob = await generateVariantDocx(v, { schoolName: 'TRƯỜNG THPT TỊNH BIÊN', includeAnswers: false });
         const filename = `De_thi_${test?.title?.replace(/\s+/g, '_') || 'De_thi'}_MaDe_${v.variantCode}.docx`;
         FileSaver.saveAs(blob, filename);
         await new Promise(r => setTimeout(r, 350));
@@ -357,7 +363,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
     setShowWordDownloadMenu(false);
     try {
       const blob = await generateVariantDocx(variant, {
-        schoolName: 'SỞ GIÁO DỤC VÀ ĐÀO TẠO',
+        schoolName: 'TRƯỜNG THPT TỊNH BIÊN',
         includeAnswers,
       });
       const filename = `De_thi_${test?.title?.replace(/\s+/g, '_') || 'De_thi'}_MaDe_${variant.variantCode}.docx`;
@@ -1541,295 +1547,295 @@ export const ExamShuffleManager: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Standard Exam Paper Header Simulation */}
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 mb-8">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-b border-slate-200 pb-4 mb-4">
-                  <div>
-                    <div className="text-xs font-bold uppercase text-slate-700">SỞ GIÁO DỤC VÀ ĐÀO TẠO</div>
-                    <div className="text-sm font-black text-slate-900 uppercase mt-0.5">{currentVariant.test.title}</div>
-                    <div className="text-xs italic text-slate-500 mt-1">
-                      Thời gian làm bài: <strong>{currentVariant.test.duration} phút</strong> (Không kể thời gian phát đề)
+              {/* Standard Official 4-Page Exam Paper Header Simulation */}
+              {(() => {
+                const variantMeta = getExamOfficialMeta(currentVariant.test, {
+                  variantCode: currentVariant.variantCode,
+                });
+                const essayCnt = currentVariant.test.essayQuestions?.length || 0;
+                const variantPts = computeExamSectionPoints(mcCount, tfCount, essayCnt);
+
+                return (
+                  <div className="font-serif text-slate-900">
+                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 mb-5">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-center text-sm leading-snug">
+                        <div className="sm:col-span-5">
+                          <div className="uppercase">{variantMeta.departmentName}</div>
+                          <div className="font-bold uppercase">{variantMeta.schoolName}</div>
+                          <div className="inline-block border border-slate-900 px-3 py-0.5 font-bold uppercase my-0.5 text-xs">
+                            {variantMeta.examTypeLabel}
+                          </div>
+                          <div className="text-xs">{variantMeta.pageCountLabel}</div>
+                        </div>
+                        <div className="sm:col-span-7">
+                          <div className="font-bold uppercase">{variantMeta.examTitleLine}</div>
+                          <div className="font-bold uppercase">{variantMeta.subjectGradeLine}</div>
+                          <div className="italic text-xs sm:text-sm">{variantMeta.durationLine}</div>
+                          <div className="font-bold uppercase">MÃ ĐỀ: {variantMeta.variantCode}</div>
+                        </div>
+                      </div>
+                      <div className="mt-3 text-xs sm:text-sm text-left text-slate-700">
+                        {variantMeta.studentInfoLine}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex sm:justify-end">
-                    <div className="border-2 border-slate-900 bg-white px-5 py-2 text-center rounded-xl inline-block shadow-xs">
-                      <div className="text-[10px] font-black uppercase tracking-wider text-slate-600">MÃ ĐỀ THI</div>
-                      <div className="text-2xl font-black text-slate-900">{currentVariant.variantCode}</div>
-                    </div>
-                  </div>
-                </div>
 
-                <div className="text-xs text-slate-600 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>Họ và tên thí sinh: ............................................................................</div>
-                  <div>Số báo danh: ............................ Lớp: ............................</div>
-                </div>
-              </div>
+                    {/* Multiple Choice Section */}
+                    {currentVariant.test.multipleChoiceQuestions.length > 0 && (
+                      <div className="space-y-3 mb-6">
+                        <div>
+                          <h4 className="text-sm font-bold uppercase text-slate-900">
+                            I. PHẦN TRẮC NGHIỆM NHIỀU LỰA CHỌN ({formatPointsVi(variantPts.mc)} điểm)
+                          </h4>
+                          <p className="italic text-xs sm:text-sm text-slate-700">
+                            Thí sinh trả lời từ Câu 1 đến Câu {mcCount}. Mỗi câu hỏi thí sinh chỉ chọn một phương án.
+                          </p>
+                        </div>
 
-              {/* Multiple Choice Section */}
-              {currentVariant.test.multipleChoiceQuestions.length > 0 && (
-                <div className="space-y-6">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-indigo-900 bg-indigo-50 border border-indigo-200 px-4 py-2 rounded-xl">
-                    PHẦN I. CÂU TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN (Thí sinh trả lời từ câu 1 đến câu {mcCount})
-                  </h4>
+                        <div className="space-y-3">
+                          {currentVariant.test.multipleChoiceQuestions.map((q, qIdx) => {
+                            const mapping = currentVariant.mcMappings[qIdx];
+                            const correctLetter = q.answer;
+                            const optCols = getOptionLayoutColumns(q);
+                            const optGridClass =
+                              optCols === 4
+                                ? 'grid-cols-2 sm:grid-cols-4'
+                                : optCols === 2
+                                ? 'grid-cols-1 sm:grid-cols-2'
+                                : 'grid-cols-1';
+                            const prevQ = qIdx > 0 ? currentVariant.test.multipleChoiceQuestions[qIdx - 1] : null;
+                            const isNewGroup = qIdx === 0 ||
+                              Boolean(q.passageText && q.passageText !== prevQ?.passageText) ||
+                              Boolean(q.groupId && q.groupId !== prevQ?.groupId);
 
-                  <div className="space-y-6">
-                    {currentVariant.test.multipleChoiceQuestions.map((q, qIdx) => {
-                      const mapping = currentVariant.mcMappings[qIdx];
-                      const correctLetter = q.answer;
-                      const prevQ = qIdx > 0 ? currentVariant.test.multipleChoiceQuestions[qIdx - 1] : null;
-                      const isNewGroup = qIdx === 0 ||
-                        Boolean(q.passageText && q.passageText !== prevQ?.passageText) ||
-                        Boolean(q.groupId && q.groupId !== prevQ?.groupId);
+                            let groupLen = 1;
+                            const allMC = currentVariant.test.multipleChoiceQuestions;
+                            while (
+                              qIdx + groupLen < allMC.length &&
+                              ((allMC[qIdx + groupLen].passageText && allMC[qIdx + groupLen].passageText === q.passageText) ||
+                               (allMC[qIdx + groupLen].groupId && allMC[qIdx + groupLen].groupId === q.groupId))
+                            ) {
+                              groupLen++;
+                            }
+                            const startQ = qIdx + 1;
+                            const endQ = qIdx + groupLen;
 
-                      let groupLen = 1;
-                      const allMC = currentVariant.test.multipleChoiceQuestions;
-                      while (
-                        qIdx + groupLen < allMC.length &&
-                        ((allMC[qIdx + groupLen].passageText && allMC[qIdx + groupLen].passageText === q.passageText) ||
-                         (allMC[qIdx + groupLen].groupId && allMC[qIdx + groupLen].groupId === q.groupId))
-                      ) {
-                        groupLen++;
-                      }
-                      const startQ = qIdx + 1;
-                      const endQ = qIdx + groupLen;
+                            let displayInstruction = q.passageInstruction || '';
+                            if (displayInstruction) {
+                              displayInstruction = displayInstruction
+                                .replace(/from\s+\d+\s+to\s+\d+/i, `from ${startQ} to ${endQ}`)
+                                .replace(/questions?\s+\d+\s*(?:to|-)\s*\d+/i, `questions ${startQ} to ${endQ}`)
+                                .replace(/từ\s+câu\s+\d+\s+đến\s+(?:câu\s+)?\d+/i, `từ câu ${startQ} đến câu ${endQ}`);
+                            }
 
-                      let displayInstruction = q.passageInstruction || '';
-                      if (displayInstruction) {
-                        displayInstruction = displayInstruction
-                          .replace(/from\s+\d+\s+to\s+\d+/i, `from ${startQ} to ${endQ}`)
-                          .replace(/questions?\s+\d+\s*(?:to|-)\s*\d+/i, `questions ${startQ} to ${endQ}`)
-                          .replace(/từ\s+câu\s+\d+\s+đến\s+(?:câu\s+)?\d+/i, `từ câu ${startQ} đến câu ${endQ}`);
-                      }
-
-                      return (
-                        <React.Fragment key={qIdx}>
-                          {isNewGroup && (q.passageText || q.passageInstruction) && (
-                            <div className="bg-gradient-to-br from-indigo-50/70 via-slate-50 to-white border-2 border-indigo-200 rounded-2xl p-5 sm:p-6 shadow-xs my-6 space-y-3">
-                              {/* Header Chú thích rõ ràng theo yêu cầu giáo viên */}
-                              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-indigo-100">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-2xs">
-                                    <span>📌 CHÚ THÍCH: ĐOẠN VĂN ĐỀ BÀI</span>
-                                  </span>
-                                  <span className="px-3 py-1 bg-indigo-50 text-indigo-900 border border-indigo-200 rounded-lg text-xs font-extrabold">
-                                    Dùng cho Câu {startQ} đến Câu {endQ}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center gap-2">
-                                  {q.groupType === 'cloze' && (
-                                    <span className="px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold uppercase tracking-wider">
-                                      Bài điền từ (Cloze Test)
-                                    </span>
-                                  )}
-                                  {q.groupType === 'reading' && (
-                                    <span className="px-2.5 py-1 bg-blue-100 text-blue-900 border border-blue-300 rounded-lg text-xs font-bold uppercase tracking-wider">
-                                      Bài đọc hiểu (Reading Comprehension)
-                                    </span>
-                                  )}
-                                  {q.groupType === 'flyer' && (
-                                    <span className="px-2.5 py-1 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-lg text-xs font-bold uppercase tracking-wider">
-                                      Tờ rơi / Thông báo (Flyer / Leaflet)
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {displayInstruction && (
-                                <p className="text-xs sm:text-sm font-bold text-slate-800 italic text-justify">
-                                  {displayInstruction}
-                                </p>
-                              )}
-
-                              {q.passageTitle && (
-                                <h5 className="text-center font-black text-sm sm:text-base uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-2">
-                                  {q.passageTitle}
-                                </h5>
-                              )}
-
-                              {q.passageText && (
-                                <div className="text-xs sm:text-sm text-slate-800 leading-relaxed font-serif whitespace-pre-line bg-white p-4 rounded-xl border border-slate-200 shadow-2xs text-justify">
-                                  {q.passageText}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-indigo-300 transition-colors bg-white question-print-block">
-                            <div className="flex items-start justify-between gap-3 mb-3">
-                              <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug text-justify flex-1">
-                                <span className="text-indigo-700 mr-1.5">Câu {qIdx + 1}:</span>
-                                <MathText text={q.question} />
-                              </div>
-
-                              {/* Verification tag for teacher */}
-                              {showAnswers && mapping && (
-                                <span className="shrink-0 px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md text-[11px] font-semibold" title="Vị trí trong đề gốc">
-                                  (Đề gốc: Câu {mapping.originalIndex + 1} • {mapping.originalAnswerLetter} ➔ {mapping.newAnswerLetter})
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Question Stem Image (e.g. from math formula or uploaded diagram) */}
-                            {q.imageUrl && (
-                              <div className="mb-3 max-w-xl">
-                                <QuestionImageViewer src={q.imageUrl} caption={q.imageCaption} type="question" />
-                              </div>
-                            )}
-
-                            {/* Options grid */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pl-2">
-                              {(['A', 'B', 'C', 'D'] as const).map(letter => {
-                                const isCorrect = showAnswers && letter === correctLetter;
-                                const optText = cleanOptionText(q.options[letter]);
-                                const optImg = q.optionImages?.[letter];
-
-                                return (
-                                  <div
-                                    key={letter}
-                                    className={`p-2.5 rounded-xl text-xs sm:text-sm flex flex-col gap-1.5 border transition ${
-                                      isCorrect
-                                        ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold shadow-xs'
-                                        : 'bg-slate-50/70 text-slate-700 border-slate-200'
-                                    }`}
-                                  >
-                                    <div className="flex items-start gap-2 w-full">
-                                      <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 font-bold text-xs ${
-                                        isCorrect ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
-                                      }`}>
-                                        {letter}
-                                      </span>
-                                      <span className="flex-1 pt-0.5 text-justify"><MathText text={optText} isOption /></span>
-                                      {isCorrect && (
-                                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                                      )}
-                                    </div>
-                                    {optImg && (
-                                      <div className="pl-7 max-w-xs">
-                                        <QuestionImageViewer src={optImg} type="option" optionLetter={letter} />
+                            return (
+                              <React.Fragment key={qIdx}>
+                                {isNewGroup && (q.passageText || q.passageInstruction) && (
+                                  <div className="bg-slate-50 border border-slate-300 rounded-xl p-4 my-3 space-y-2">
+                                    {displayInstruction && (
+                                      <p className="text-xs sm:text-sm font-bold text-slate-800 italic text-justify">
+                                        {displayInstruction}
+                                      </p>
+                                    )}
+                                    {q.passageTitle && (
+                                      <h5 className="text-center font-bold text-sm uppercase text-slate-900">
+                                        {q.passageTitle}
+                                      </h5>
+                                    )}
+                                    {q.passageText && (
+                                      <div className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-line text-justify">
+                                        {q.passageText}
                                       </div>
                                     )}
                                   </div>
-                                );
-                              })}
-                            </div>
-
-                            {/* Explanation and textbook reference */}
-                            {showAnswers && (q.explanation || q.textbookPage) && (
-                              <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                                {q.explanation && (
-                                  <div className="text-slate-600 flex-1 text-justify">
-                                    <span className="font-bold text-slate-800">Giải thích: </span>
-                                    <MathText text={q.explanation} />
-                                  </div>
                                 )}
-                                {q.textbookPage && (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">
-                                    <BookOpen className="w-3 h-3" />
-                                    <span>{q.textbookPage}</span>
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </React.Fragment>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
 
-              {/* True/False Section */}
-              {currentVariant.test.trueFalseQuestions.length > 0 && (
-                <div className="mt-8 space-y-6">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-sky-900 bg-sky-50 border border-sky-200 px-4 py-2 rounded-xl">
-                    PHẦN II. CÂU TRẮC NGHIỆM ĐÚNG SAI (Thí sinh trả lời từ câu {mcCount + 1} đến câu {mcCount + tfCount})
-                  </h4>
-
-                  <div className="space-y-6">
-                    {currentVariant.test.trueFalseQuestions.map((q, tfIdx) => {
-                      const qNum = mcCount + tfIdx + 1;
-                      return (
-                        <div key={tfIdx} className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white question-print-block">
-                          <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug mb-3 text-justify">
-                            <span className="text-sky-700 mr-1.5">Câu {qNum}:</span>
-                            <MathText text={q.scenario} />
-                          </div>
-
-                          {q.imageUrl && (
-                            <div className="mb-3 max-w-xl">
-                              <QuestionImageViewer src={q.imageUrl} caption={q.imageCaption} type="question" />
-                            </div>
-                          )}
-
-                          <div className="space-y-2 pl-2">
-                            {(q.statements || []).map((s, sIdx) => {
-                              const char = String.fromCharCode(97 + sIdx);
-                              return (
-                                <div
-                                  key={sIdx}
-                                  className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-3 text-xs sm:text-sm"
-                                >
-                                  <div className="flex items-start gap-2 flex-1">
-                                    <span className="font-bold text-slate-700 w-5 shrink-0">{char})</span>
-                                    <span className="text-slate-800 text-justify flex-1"><MathText text={s.statement} /></span>
+                                <div className="px-3 py-2 rounded-xl border border-slate-100 bg-white question-print-block">
+                                  <div className="flex items-start justify-between gap-3 mb-1">
+                                    <div className="text-sm sm:text-[15px] leading-snug text-justify flex-1">
+                                      <span className="font-bold text-slate-900 mr-1">Câu {qIdx + 1}:</span>
+                                      <MathText text={q.question} />
+                                    </div>
+                                    {showAnswers && mapping && (
+                                      <span className="shrink-0 px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md text-[11px] font-semibold font-sans" title="Vị trí trong đề gốc">
+                                        (Đề gốc: Câu {mapping.originalIndex + 1} • {mapping.originalAnswerLetter} ➔ {mapping.newAnswerLetter})
+                                      </span>
+                                    )}
                                   </div>
 
-                                  {showAnswers ? (
-                                    <span className={`shrink-0 px-2.5 py-0.5 rounded-full font-bold text-xs ${
-                                      s.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                                    }`}>
-                                      {s.answer ? 'ĐÚNG' : 'SAI'}
-                                    </span>
-                                  ) : (
-                                    <span className="shrink-0 text-slate-400 font-medium text-xs">[ Đúng / Sai ]</span>
+                                  {q.imageUrl && (
+                                    <div className="mb-2 pl-4 max-w-xl">
+                                      <QuestionImageViewer src={q.imageUrl} caption={q.imageCaption} type="question" />
+                                    </div>
+                                  )}
+
+                                  <div className={`grid ${optGridClass} gap-x-4 gap-y-1 pl-4`}>
+                                    {(['A', 'B', 'C', 'D'] as const).map(letter => {
+                                      const isCorrect = showAnswers && letter === correctLetter;
+                                      const optText = cleanOptionText(q.options[letter]);
+                                      const optImg = q.optionImages?.[letter];
+
+                                      return (
+                                        <div
+                                          key={letter}
+                                          className={`px-2 py-0.5 rounded-md text-xs sm:text-[14px] flex flex-col gap-1 ${
+                                            isCorrect
+                                              ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 font-semibold'
+                                              : 'text-slate-800'
+                                          }`}
+                                        >
+                                          <div className="flex items-start gap-1.5 w-full">
+                                            <span className={isCorrect ? 'font-bold text-emerald-700' : 'text-slate-900'}>{letter}.</span>
+                                            <span className="flex-1 text-justify"><MathText text={optText} isOption /></span>
+                                            {isCorrect && (
+                                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                            )}
+                                          </div>
+                                          {optImg && (
+                                            <div className="pl-5 max-w-xs">
+                                              <QuestionImageViewer src={optImg} type="option" optionLetter={letter} />
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {showAnswers && (q.explanation || q.textbookPage) && (
+                                    <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs font-sans">
+                                      {q.explanation && (
+                                        <div className="text-slate-600 flex-1 text-justify">
+                                          <span className="font-bold text-slate-800">Giải thích: </span>
+                                          <MathText text={q.explanation} />
+                                        </div>
+                                      )}
+                                      {q.textbookPage && (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">
+                                          <BookOpen className="w-3 h-3" />
+                                          <span>{q.textbookPage}</span>
+                                        </span>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
-                              );
-                            })}
-                          </div>
+                              </React.Fragment>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                      </div>
+                    )}
 
-              {/* Essay Section */}
-              {currentVariant.test.essayQuestions && currentVariant.test.essayQuestions.length > 0 && (
-                <div className="mt-8 space-y-6">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-amber-900 bg-amber-50 border border-amber-200 px-4 py-2 rounded-xl">
-                    PHẦN III. TỰ LUẬN
-                  </h4>
-
-                  <div className="space-y-4">
-                    {currentVariant.test.essayQuestions.map((q, esIdx) => {
-                      const qNum = mcCount + tfCount + esIdx + 1;
-                      return (
-                        <div key={esIdx} className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white question-print-block">
-                          <div className="font-bold text-slate-900 text-sm sm:text-base leading-snug mb-2 text-justify">
-                            <span className="text-amber-700 mr-1.5">Câu {qNum}:</span>
-                            <MathText text={q.question} />
-                          </div>
-
-                          {q.imageUrl && (
-                            <div className="mb-3 max-w-xl">
-                              <QuestionImageViewer src={q.imageUrl} caption={q.imageCaption} type="question" />
-                            </div>
-                          )}
-
-                          {showAnswers && q.suggestedAnswer && (
-                            <div className="mt-3 p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900">
-                              <span className="font-bold block mb-1">Đáp án gợi ý:</span>
-                              <MathText as="div" text={q.suggestedAnswer} className="whitespace-pre-wrap font-sans text-xs text-justify" />
-                            </div>
-                          )}
+                    {/* True/False Section */}
+                    {currentVariant.test.trueFalseQuestions.length > 0 && (
+                      <div className="mt-5 space-y-3 mb-6">
+                        <div>
+                          <h4 className="text-sm font-bold uppercase text-slate-900">
+                            II. PHẦN TRẮC NGHIỆM ĐÚNG – SAI ({formatPointsVi(variantPts.tf)} điểm)
+                          </h4>
+                          <p className="italic text-xs sm:text-sm text-slate-700">
+                            Thí sinh trả lời từ Câu 1 đến Câu {tfCount}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.
+                          </p>
                         </div>
-                      );
-                    })}
+
+                        <div className="space-y-3">
+                          {currentVariant.test.trueFalseQuestions.map((q, tfIdx) => (
+                            <div key={tfIdx} className="px-3 py-2 rounded-xl border border-slate-200 bg-white question-print-block">
+                              <div className="text-sm sm:text-[15px] leading-snug mb-1.5 text-justify">
+                                <span className="font-bold text-slate-900 mr-1">Câu {tfIdx + 1}:</span>
+                                <MathText text={q.scenario} />
+                              </div>
+
+                              {q.imageUrl && (
+                                <div className="mb-2 pl-4 max-w-xl">
+                                  <QuestionImageViewer src={q.imageUrl} caption={q.imageCaption} type="question" />
+                                </div>
+                              )}
+
+                              <div className="space-y-1 pl-4">
+                                {(q.statements || []).map((s, sIdx) => {
+                                  const char = String.fromCharCode(97 + sIdx);
+                                  return (
+                                    <div key={sIdx} className="flex items-start justify-between gap-3 text-xs sm:text-[14px]">
+                                      <div className="flex items-start gap-1.5 flex-1">
+                                        <span className="text-slate-900 shrink-0">{char})</span>
+                                        <span className="text-slate-900 text-justify flex-1"><MathText text={s.statement} /></span>
+                                      </div>
+                                      {showAnswers && (
+                                        <span className={`shrink-0 px-2 py-0.5 rounded-full font-bold text-xs font-sans ${
+                                          s.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                                        }`}>
+                                          {s.answer ? 'ĐÚNG' : 'SAI'}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Essay Section */}
+                    {currentVariant.test.essayQuestions && currentVariant.test.essayQuestions.length > 0 && (
+                      <div className="mt-5 space-y-3 mb-6">
+                        <div>
+                          <h4 className="text-sm font-bold uppercase text-slate-900">
+                            III. PHẦN TỰ LUẬN ({formatPointsVi(variantPts.essay)} điểm)
+                          </h4>
+                          <p className="italic text-xs sm:text-sm text-slate-700">
+                            Thí sinh trả lời từ Câu 1 đến Câu {essayCnt}.
+                          </p>
+                        </div>
+
+                        <div className="space-y-3">
+                          {currentVariant.test.essayQuestions.map((q, esIdx) => (
+                            <div key={esIdx} className="px-3 py-2 rounded-xl border border-slate-200 bg-white question-print-block">
+                              <div className="text-sm sm:text-[15px] leading-snug mb-1.5 text-justify">
+                                <span className="font-bold text-slate-900 mr-1">Câu {esIdx + 1}:</span>
+                                <MathText text={q.question} />
+                              </div>
+
+                              {q.imageUrl && (
+                                <div className="mb-2 pl-4 max-w-xl">
+                                  <QuestionImageViewer src={q.imageUrl} caption={q.imageCaption} type="question" />
+                                </div>
+                              )}
+
+                              {showAnswers && q.suggestedAnswer && (
+                                <div className="mt-2 p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-900 font-sans">
+                                  <span className="font-bold block mb-1">Đáp án gợi ý:</span>
+                                  <MathText as="div" text={q.suggestedAnswer} className="whitespace-pre-wrap text-xs text-justify" />
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Official End & 2-Column Signature Block */}
+                    <div className="mt-6 text-center text-sm text-slate-900">
+                      <div className="font-bold">--- HẾT ---</div>
+                      <div className="italic text-xs sm:text-sm mb-3">(Giám thị không giải thích gì thêm)</div>
+                      <div className="grid grid-cols-2 gap-4 text-center max-w-xl mx-auto">
+                        <div>
+                          <div className="font-bold">{variantMeta.leadTitle}</div>
+                          <div className="italic text-xs sm:text-sm">(Ký, ghi rõ họ tên)</div>
+                          <div className="h-12"></div>
+                          <div className="font-bold">{variantMeta.leadName}</div>
+                        </div>
+                        <div>
+                          <div className="font-bold">{variantMeta.authorTitle}</div>
+                          <div className="italic text-xs sm:text-sm">(Ký, ghi rõ họ tên)</div>
+                          <div className="h-12"></div>
+                          <div className="font-bold">{variantMeta.authorName}</div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Bottom Quick Answer Strip for this variant */}
               <div className="mt-8 p-4 bg-slate-100 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">

@@ -1,5 +1,11 @@
-import { TeacherExamVariant } from './examShuffle';
-import { cleanOptionText } from './examShuffle';
+import { Test } from '../types';
+import { TeacherExamVariant, cleanOptionText } from './examShuffle';
+import {
+  getExamOfficialMeta,
+  computeExamSectionPoints,
+  formatPointsVi,
+  getOptionLayoutColumns,
+} from './examFormatHelpers';
 import {
   parseCodeSegments,
   renderCodeToSvgDataUri,
@@ -159,17 +165,29 @@ function openPrintWindow(htmlContent: string) {
 }
 
 /**
- * Tạo khung HTML cho 1 đề thi in ấn chuẩn A4 (cho học sinh làm bài)
+ * Tạo khung HTML chuẩn 4 trang A4 cho 1 đề thi (theo mẫu đề thi chính thức THPT đính kèm)
  */
-export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolName = 'SỞ GIÁO DỤC VÀ ĐÀO TẠO'): string {
-  const test = variant.test;
+export function buildOfficialExamPrintHtml(
+  test: Test,
+  options?: { schoolName?: string; variantCode?: string }
+): string {
+  const meta = getExamOfficialMeta(test, {
+    schoolName: options?.schoolName,
+    variantCode: options?.variantCode,
+  });
+
   const mcCount = test.multipleChoiceQuestions?.length || 0;
   const tfCount = test.trueFalseQuestions?.length || 0;
+  const essayCount = test.essayQuestions?.length || 0;
+  const pts = computeExamSectionPoints(mcCount, tfCount, essayCount);
+  const romanNumerals = ['I', 'II', 'III', 'IV', 'V'];
+  let sectionCounter = 0;
 
   let mcHtml = '';
   if (mcCount > 0) {
     mcHtml = `
-      <div class="section-title">PHẦN I. CÂU TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN (Thí sinh trả lời từ câu 1 đến câu ${mcCount})</div>
+      <div class="section-title">${romanNumerals[sectionCounter++]}. PHẦN TRẮC NGHIỆM NHIỀU LỰA CHỌN (${formatPointsVi(pts.mc)} điểm)</div>
+      <div class="section-instruction">Thí sinh trả lời từ Câu 1 đến Câu ${mcCount}. Mỗi câu hỏi thí sinh chỉ chọn một phương án.</div>
       <div class="questions-list">
         ${test.multipleChoiceQuestions.map((q, idx) => {
           const prevQ = idx > 0 ? test.multipleChoiceQuestions[idx - 1] : null;
@@ -199,27 +217,25 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
             }
 
             passageBlock = `
-              <div class="passage-box" style="margin: 16px 0 14px 0; padding: 12px 14px; background: #f8fafc; border: 1.5px solid #94a3b8; border-radius: 6px; font-size: 13px; line-height: 1.55; text-align: justify;">
-                <div style="font-weight: bold; font-size: 11px; text-transform: uppercase; color: #1e3a8a; background: #e0e7ff; display: inline-block; padding: 3px 8px; border-radius: 4px; margin-bottom: 8px; letter-spacing: 0.5px;">
-                  📌 CHÚ THÍCH: ĐOẠN VĂN ĐỀ BÀI (Dùng cho Câu ${startQ} đến Câu ${endQ})
-                </div>
-                ${displayInstruction ? `<div style="font-style: italic; font-weight: bold; margin-bottom: 8px; color: #1e293b; text-align: justify;">${escapeHtml(displayInstruction)}</div>` : ''}
-                ${q.passageTitle ? `<div style="text-align: center; font-weight: bold; font-size: 14px; margin-bottom: 8px; text-transform: uppercase; color: #0f172a;">${escapeHtml(q.passageTitle)}</div>` : ''}
-                ${q.passageText ? `<div style="white-space: pre-line; color: #1e293b; font-family: 'Times New Roman', serif; font-size: 13.5px; background: #ffffff; padding: 10px; border: 1px solid #cbd5e1; border-radius: 4px; text-align: justify;">${escapeHtml(q.passageText)}</div>` : ''}
+              <div class="passage-box">
+                ${displayInstruction ? `<div class="passage-instruction">${escapeHtml(displayInstruction)}</div>` : ''}
+                ${q.passageTitle ? `<div class="passage-title">${escapeHtml(q.passageTitle)}</div>` : ''}
+                ${q.passageText ? `<div class="passage-text">${escapeHtml(q.passageText)}</div>` : ''}
               </div>
             `;
           }
 
           const stemImgHtml = q.imageUrl
-            ? `<div class="q-img" style="margin: 6px 0 8px 0; text-align: left;"><img src="${q.imageUrl}" style="max-height: 180px; max-width: 100%; object-fit: contain; border-radius: 4px;" alt="Hình câu ${idx + 1}" /></div>`
+            ? `<div class="q-img"><img src="${q.imageUrl}" style="max-height: 150px; max-width: 100%; object-fit: contain;" alt="Hình câu ${idx + 1}" /></div>`
             : '';
 
+          const cols = getOptionLayoutColumns(q);
           const optionsHtml = (['A', 'B', 'C', 'D'] as const).map(letter => {
             const optImg = q.optionImages?.[letter];
             return `
               <div class="opt">
-                <div><strong>${letter}.</strong> ${formatMathForPrintHtml(cleanOptionText(q.options[letter]), true)}</div>
-                ${optImg ? `<div class="opt-img" style="margin-top: 4px;"><img src="${optImg}" style="max-height: 90px; max-width: 100%; object-fit: contain;" alt="Hình phương án ${letter}" /></div>` : ''}
+                <div>${letter}. ${formatMathForPrintHtml(cleanOptionText(q.options[letter]), true)}</div>
+                ${optImg ? `<div class="opt-img" style="margin-top: 3px;"><img src="${optImg}" style="max-height: 80px; max-width: 100%; object-fit: contain;" alt="Hình phương án ${letter}" /></div>` : ''}
               </div>
             `;
           }).join('');
@@ -229,7 +245,7 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
             <div class="question-item">
               <div class="q-title"><strong>Câu ${idx + 1}:</strong> ${formatMathForPrintHtml(q.question)}</div>
               ${stemImgHtml}
-              <div class="options-grid">
+              <div class="options-grid cols-${cols}">
                 ${optionsHtml}
               </div>
             </div>
@@ -242,18 +258,18 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
   let tfHtml = '';
   if (tfCount > 0) {
     tfHtml = `
-      <div class="section-title">PHẦN II. CÂU TRẮC NGHIỆM ĐÚNG SAI (Thí sinh trả lời từ câu ${mcCount + 1} đến câu ${mcCount + tfCount}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn Đúng hoặc Sai)</div>
+      <div class="section-title" style="margin-top: 8px;">${romanNumerals[sectionCounter++]}. PHẦN TRẮC NGHIỆM ĐÚNG – SAI (${formatPointsVi(pts.tf)} điểm)</div>
+      <div class="section-instruction">Thí sinh trả lời từ Câu 1 đến Câu ${tfCount}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.</div>
       <div class="questions-list">
         ${test.trueFalseQuestions.map((q, idx) => `
           <div class="question-item">
-            <div class="q-title"><strong>Câu ${mcCount + idx + 1}:</strong> ${formatMathForPrintHtml(q.scenario)}</div>
-            ${q.imageUrl ? `<div class="q-img" style="margin: 6px 0 8px 0; text-align: left;"><img src="${q.imageUrl}" style="max-height: 180px; max-width: 100%; object-fit: contain; border-radius: 4px;" alt="Hình câu ${mcCount + idx + 1}" /></div>` : ''}
+            <div class="q-title"><strong>Câu ${idx + 1}:</strong> ${formatMathForPrintHtml(q.scenario)}</div>
+            ${q.imageUrl ? `<div class="q-img"><img src="${q.imageUrl}" style="max-height: 150px; max-width: 100%; object-fit: contain;" alt="Hình câu ${idx + 1}" /></div>` : ''}
             <div class="tf-statements">
               ${(q.statements || []).map((s, sIdx) => `
                 <div class="tf-line">
                   <span class="tf-char">${String.fromCharCode(97 + sIdx)})</span>
                   <span class="tf-text">${formatMathForPrintHtml(s.statement)}</span>
-                  <span class="tf-box">[ Đúng / Sai ]</span>
                 </div>
               `).join('')}
             </div>
@@ -264,20 +280,15 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
   }
 
   let essayHtml = '';
-  if (test.essayQuestions && test.essayQuestions.length > 0) {
-    const startIdx = mcCount + tfCount + 1;
+  if (essayCount > 0) {
     essayHtml = `
-      <div class="section-title">PHẦN III. TỰ LUẬN (Thí sinh làm bài trực tiếp vào giấy làm bài)</div>
+      <div class="section-title" style="margin-top: 8px;">${romanNumerals[sectionCounter++]}. PHẦN TỰ LUẬN (${formatPointsVi(pts.essay)} điểm)</div>
+      <div class="section-instruction">Thí sinh trả lời từ Câu 1 đến Câu ${essayCount}.</div>
       <div class="questions-list">
         ${test.essayQuestions.map((q, idx) => `
           <div class="question-item">
-            <div class="q-title"><strong>Câu ${startIdx + idx}:</strong> ${formatMathForPrintHtml(q.question)}</div>
-            ${q.imageUrl ? `<div class="q-img" style="margin: 6px 0 8px 0; text-align: left;"><img src="${q.imageUrl}" style="max-height: 180px; max-width: 100%; object-fit: contain; border-radius: 4px;" alt="Hình câu ${startIdx + idx}" /></div>` : ''}
-            <div class="essay-lines">
-              <div class="dots-line">.......................................................................................................................................................................................................................</div>
-              <div class="dots-line">.......................................................................................................................................................................................................................</div>
-              <div class="dots-line">.......................................................................................................................................................................................................................</div>
-            </div>
+            <div class="q-title"><strong>Câu ${idx + 1}:</strong> ${formatMathForPrintHtml(q.question)}</div>
+            ${q.imageUrl ? `<div class="q-img"><img src="${q.imageUrl}" style="max-height: 150px; max-width: 100%; object-fit: contain;" alt="Hình câu ${idx + 1}" /></div>` : ''}
           </div>
         `).join('')}
       </div>
@@ -286,27 +297,24 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
 
   return `
     <div class="exam-page">
-      <div class="exam-header">
-        <table class="header-table">
-          <tr>
-            <td style="width: 55%; text-align: center; vertical-align: top;">
-              <div class="school-top">${escapeHtml(schoolName)}</div>
-              <div class="exam-main-title">${escapeHtml(test.title || 'ĐỀ KIỂM TRA ĐỊNH KỲ')}</div>
-              <div class="exam-duration">Thời gian làm bài: <strong>${test.duration} phút</strong> (Không kể thời gian phát đề)</div>
-            </td>
-            <td style="width: 45%; vertical-align: top; padding-left: 15px;">
-              <div class="variant-box">
-                <div class="vb-title">MÃ ĐỀ THI</div>
-                <div class="vb-code">${escapeHtml(variant.variantCode)}</div>
-              </div>
-              <div class="student-info-box">
-                <div>Họ và tên: ................................................................</div>
-                <div style="margin-top: 4px;">Số báo danh: ....................... Lớp: ...........................</div>
-              </div>
-            </td>
-          </tr>
-        </table>
-      </div>
+      <table class="official-header-table">
+        <tr>
+          <td class="hdr-left">
+            <div class="hdr-dept">${escapeHtml(meta.departmentName)}</div>
+            <div class="hdr-school">${escapeHtml(meta.schoolName)}</div>
+            <div class="hdr-official-box">${escapeHtml(meta.examTypeLabel)}</div>
+            <div class="hdr-pages">${escapeHtml(meta.pageCountLabel)}</div>
+          </td>
+          <td class="hdr-right">
+            <div class="hdr-exam-title">${escapeHtml(meta.examTitleLine)}</div>
+            <div class="hdr-subject">${escapeHtml(meta.subjectGradeLine)}</div>
+            <div class="hdr-duration">${escapeHtml(meta.durationLine)}</div>
+            <div class="hdr-code">MÃ ĐỀ: ${escapeHtml(meta.variantCode)}</div>
+          </td>
+        </tr>
+      </table>
+
+      <div class="student-line">${escapeHtml(meta.studentInfoLine)}</div>
 
       <div class="exam-body">
         ${mcHtml}
@@ -314,12 +322,38 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
         ${essayHtml}
       </div>
 
-      <div class="exam-footer">
-        --- HẾT ---<br/>
-        <span style="font-size: 11px; font-style: italic; color: #64748b;">(Cán bộ coi thi không giải thích gì thêm • Mã đề: ${escapeHtml(variant.variantCode)})</span>
+      <div class="exam-end-block">
+        <div class="exam-end-title">--- HẾT ---</div>
+        <div class="exam-end-note">(Giám thị không giải thích gì thêm)</div>
+        <table class="signature-table">
+          <tr>
+            <td>
+              <div class="sig-role">${escapeHtml(meta.leadTitle)}</div>
+              <div class="sig-hint">(Ký, ghi rõ họ tên)</div>
+              <div class="sig-space"></div>
+              <div class="sig-name">${escapeHtml(meta.leadName)}</div>
+            </td>
+            <td>
+              <div class="sig-role">${escapeHtml(meta.authorTitle)}</div>
+              <div class="sig-hint">(Ký, ghi rõ họ tên)</div>
+              <div class="sig-space"></div>
+              <div class="sig-name">${escapeHtml(meta.authorName)}</div>
+            </td>
+          </tr>
+        </table>
       </div>
     </div>
   `;
+}
+
+/**
+ * Tạo khung HTML cho 1 mã đề thi in ấn chuẩn 4 trang A4
+ */
+export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolName = 'TRƯỜNG THPT TỊNH BIÊN'): string {
+  return buildOfficialExamPrintHtml(variant.test, {
+    schoolName,
+    variantCode: variant.variantCode,
+  });
 }
 
 /**
@@ -327,7 +361,17 @@ export function buildSingleVariantPrintHtml(variant: TeacherExamVariant, schoolN
  */
 export function printShuffledExamVariant(variant: TeacherExamVariant, schoolName?: string) {
   const bodyHtml = buildSingleVariantPrintHtml(variant, schoolName);
-  const fullHtml = getFullPrintDocument(bodyHtml, `Đề thi - Mã đề ${variant.variantCode}`);
+  const fullHtml = getFullPrintDocument(bodyHtml, `Đề thi - Mã đề ${variant.variantCode}`, variant.variantCode);
+  openPrintWindow(fullHtml);
+}
+
+/**
+ * In đề thi gốc chuẩn 4 trang A4
+ */
+export function printOfficialMasterExam(test: Test, schoolName?: string) {
+  const meta = getExamOfficialMeta(test, { schoolName });
+  const bodyHtml = buildOfficialExamPrintHtml(test, { schoolName, variantCode: meta.variantCode });
+  const fullHtml = getFullPrintDocument(bodyHtml, `${test.title || 'Đề kiểm tra'} - Mã đề ${meta.variantCode}`, meta.variantCode);
   openPrintWindow(fullHtml);
 }
 
@@ -401,7 +445,7 @@ export function printAnswerKeyMatrix(variants: TeacherExamVariant[], masterTitle
 
   let tfRowsHtml = '';
   for (let t = 0; t < tfCount; t++) {
-    const qNum = mcCount + t + 1;
+    const qNum = t + 1;
     const variantAnswers = variants.map(v => {
       const q = v.test.trueFalseQuestions[t];
       if (!q || !q.statements) return `<td>-</td>`;
@@ -506,7 +550,28 @@ export function printAnswerKeyMatrix(variants: TeacherExamVariant[], masterTitle
   openPrintWindow(fullHtml);
 }
 
-function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
+function getFullPrintDocument(contentHtml: string, pageTitle: string, footerCode?: string): string {
+  const footerRules = footerCode
+    ? `
+      @bottom-left {
+        content: "Mã đề ${escapeHtml(footerCode)}";
+        font-family: 'Times New Roman', Times, serif;
+        font-size: 10.5pt;
+        border-top: 1px solid #000;
+        padding-top: 4px;
+        vertical-align: top;
+      }
+      @bottom-right {
+        content: "Trang " counter(page) "/" counter(pages);
+        font-family: 'Times New Roman', Times, serif;
+        font-size: 10.5pt;
+        border-top: 1px solid #000;
+        padding-top: 4px;
+        vertical-align: top;
+      }
+    `
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -515,7 +580,8 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
   <style>
     @page {
       size: A4 portrait;
-      margin: 15mm 15mm 15mm 20mm;
+      margin: 12mm 14mm 15mm 14mm;
+      ${footerRules}
     }
     * {
       box-sizing: border-box;
@@ -523,10 +589,10 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
       print-color-adjust: exact !important;
     }
     body {
-      font-family: 'Times New Roman', Times, serif, Arial;
-      color: #0f172a;
-      line-height: 1.45;
-      font-size: 13pt;
+      font-family: 'Times New Roman', Times, serif;
+      color: #000000;
+      line-height: 1.24;
+      font-size: 11.5pt;
       margin: 0;
       padding: 0;
       background: #fff;
@@ -535,7 +601,7 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
     .exam-page {
       position: relative;
       margin: 0 auto;
-      max-width: 800px;
+      max-width: 780px;
     }
     .page-break {
       page-break-after: always;
@@ -544,76 +610,142 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
       margin: 0;
       padding: 0;
     }
-    .header-table {
+    .official-header-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 15px;
-      border-bottom: 1.5px solid #0f172a;
-      padding-bottom: 10px;
+      margin-bottom: 6px;
     }
-    .school-top {
+    .official-header-table td {
+      vertical-align: top;
+      text-align: center;
+      padding: 0 4px;
+    }
+    .hdr-left {
+      width: 42%;
+    }
+    .hdr-right {
+      width: 58%;
+    }
+    .hdr-dept {
+      font-size: 11pt;
+      text-transform: uppercase;
+      line-height: 1.2;
+    }
+    .hdr-school {
       font-size: 11pt;
       font-weight: bold;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      line-height: 1.2;
     }
-    .exam-main-title {
-      font-size: 13pt;
+    .hdr-official-box {
+      display: inline-block;
+      border: 1px solid #000;
+      padding: 1px 10px;
+      font-size: 11pt;
       font-weight: bold;
       text-transform: uppercase;
-      margin: 4px 0;
+      margin: 2px 0;
+      line-height: 1.2;
     }
-    .exam-duration {
+    .hdr-pages {
+      font-size: 11pt;
+      line-height: 1.2;
+    }
+    .hdr-exam-title {
+      font-size: 11pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      line-height: 1.2;
+    }
+    .hdr-subject {
+      font-size: 11pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      line-height: 1.2;
+      margin-top: 1px;
+    }
+    .hdr-duration {
       font-size: 10.5pt;
       font-style: italic;
+      line-height: 1.2;
+      margin-top: 1px;
     }
-    .variant-box {
-      border: 2px solid #0f172a;
-      padding: 4px 10px;
-      text-align: center;
-      width: 130px;
-      margin-left: auto;
-      margin-bottom: 6px;
-      background-color: #f8fafc;
-    }
-    .vb-title {
-      font-size: 9pt;
+    .hdr-code {
+      font-size: 11pt;
       font-weight: bold;
-      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      line-height: 1.2;
+      margin-top: 1px;
     }
-    .vb-code {
-      font-size: 16pt;
-      font-weight: 900;
-      color: #0f172a;
-      line-height: 1.1;
-    }
-    .student-info-box {
-      font-size: 10.5pt;
-      line-height: 1.5;
+    .student-line {
+      font-size: 11pt;
+      margin: 6px 0 4px 0;
+      text-align: left;
     }
     .section-title {
       font-weight: bold;
-      font-size: 12pt;
-      margin-top: 18px;
-      margin-bottom: 10px;
+      font-size: 11.5pt;
+      margin-top: 4px;
+      margin-bottom: 1px;
       text-transform: uppercase;
+      text-align: left;
+    }
+    .section-instruction {
+      font-style: italic;
+      font-size: 11.5pt;
+      margin-bottom: 4px;
+      text-align: left;
+    }
+    .passage-box {
+      margin: 6px 0;
+      padding: 6px 10px;
+      border: 1px solid #475569;
+      font-size: 11pt;
+    }
+    .passage-instruction {
+      font-style: italic;
+      font-weight: bold;
+      margin-bottom: 4px;
+    }
+    .passage-title {
+      text-align: center;
+      font-weight: bold;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .passage-text {
+      white-space: pre-line;
+      text-align: justify;
     }
     .question-item {
-      margin-bottom: 12px;
+      margin-bottom: 3px;
       page-break-inside: avoid;
+      break-inside: avoid;
       text-align: justify;
     }
     .q-title {
-      font-size: 12pt;
-      margin-bottom: 4px;
+      font-size: 11.5pt;
+      margin-bottom: 1px;
       text-align: justify;
       text-justify: inter-word;
     }
+    .q-img {
+      margin: 3px 0 3px 16px;
+      text-align: left;
+    }
     .options-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 4px 16px;
-      padding-left: 10px;
+      gap: 1px 10px;
+      padding-left: 16px;
+    }
+    .options-grid.cols-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .options-grid.cols-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .options-grid.cols-1 {
+      grid-template-columns: 1fr;
     }
     .opt {
       font-size: 11.5pt;
@@ -621,41 +753,59 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
       text-justify: inter-word;
     }
     .tf-statements {
-      padding-left: 14px;
+      padding-left: 18px;
     }
     .tf-line {
       display: flex;
       align-items: baseline;
-      margin-bottom: 4px;
+      margin-bottom: 1px;
       font-size: 11.5pt;
     }
     .tf-char {
-      font-weight: bold;
-      width: 24px;
+      width: 22px;
       flex-shrink: 0;
     }
     .tf-text {
       flex: 1;
       text-align: justify;
     }
-    .tf-box {
-      margin-left: 10px;
-      font-style: italic;
-      color: #475569;
-      font-size: 10.5pt;
-      flex-shrink: 0;
-    }
-    .essay-lines {
-      margin-top: 6px;
-      font-size: 10pt;
-      color: #94a3b8;
-    }
-    .exam-footer {
+    .exam-end-block {
+      margin-top: 10px;
+      page-break-inside: avoid;
+      break-inside: avoid;
       text-align: center;
-      margin-top: 30px;
-      padding-top: 15px;
+    }
+    .exam-end-title {
       font-weight: bold;
-      letter-spacing: 1px;
+      font-size: 11.5pt;
+    }
+    .exam-end-note {
+      font-style: italic;
+      font-size: 11.5pt;
+      margin-bottom: 8px;
+    }
+    .signature-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+    }
+    .signature-table td {
+      width: 50%;
+      text-align: center;
+      vertical-align: top;
+      font-size: 11.5pt;
+    }
+    .sig-role {
+      font-weight: bold;
+    }
+    .sig-hint {
+      font-style: italic;
+    }
+    .sig-space {
+      height: 52px;
+    }
+    .sig-name {
+      font-weight: bold;
     }
     /* Matrix Table */
     .matrix-table {
@@ -688,6 +838,9 @@ function getFullPrintDocument(contentHtml: string, pageTitle: string): string {
       body {
         margin: 0;
         padding: 0;
+      }
+      .exam-page {
+        max-width: none;
       }
     }
   </style>

@@ -722,7 +722,7 @@ const App: React.FC = () => {
         {/* If logged in as a Student account, strictly show only StudentPracticeStudio under "Soạn đề" without any other tabs */}
         {isStudentAccount ? (
           <StudentPracticeStudio currentUser={currentUser} />
-        ) : creationMode === 'shuffle' || isPlanningMode || creationMode === 'stem' || creationMode === 'bilingual' ? (
+        ) : creationMode === 'shuffle' || isPlanningMode || creationMode === 'stem' || creationMode === 'bilingual' || (creationMode === 'ai' && !test && !isLoading) ? (
           <div className="space-y-6">
             {/* Unified Top Switcher Tabs for Quick Navigation */}
             <div className="bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap items-center gap-1 shadow-inner border border-slate-300/60 max-w-5xl mx-auto print:hidden">
@@ -737,7 +737,11 @@ const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleSelectCreationMode('ai')}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all text-slate-600 hover:text-slate-900 hover:bg-white/50 whitespace-nowrap"
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                  creationMode === 'ai'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
               >
                 <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                 <span>Tự động (AI)</span>
@@ -909,6 +913,26 @@ const App: React.FC = () => {
             {creationMode === 'bilingual' && (
               <BilingualStudio currentUser={currentUser} />
             )}
+
+            {creationMode === 'ai' && !test && !isLoading && (
+              <div className="max-w-7xl mx-auto space-y-4">
+                {error && (
+                  <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-xl" role="alert">
+                    <strong className="font-bold">Lỗi!</strong>
+                    <span className="block sm:inline ml-2">{error}</span>
+                  </div>
+                )}
+                <TestGeneratorForm
+                  onGenerate={handleGenerateTest}
+                  isLoading={isLoading}
+                  contentBlocks={contentBlocks}
+                  onAddContentBlock={handleAddContentBlock}
+                  onRemoveContentBlock={handleRemoveContentBlock}
+                  onSetContentBlocks={setContentBlocks}
+                  isFullWidth={true}
+                />
+              </div>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -1008,6 +1032,8 @@ const App: React.FC = () => {
                   contentBlocks={contentBlocks}
                   onAddContentBlock={handleAddContentBlock}
                   onRemoveContentBlock={handleRemoveContentBlock}
+                  onSetContentBlocks={setContentBlocks}
+                  isFullWidth={false}
                 />
               ) : (
                 <ManualExamUpload

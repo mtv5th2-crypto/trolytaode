@@ -15,8 +15,8 @@ const AnswerKey: React.FC<Props> = ({ test }) => {
 
   const mcQuestionStartIndex = 1;
   const mcCount = multipleChoiceQuestions?.length || 0;
-  const tfQuestionStartIndex = mcQuestionStartIndex + mcCount;
-  const essayStartIndex = tfQuestionStartIndex + (trueFalseQuestions?.length || 0);
+  const tfQuestionStartIndex = 1;
+  const essayStartIndex = 1;
 
   return (
     <div className="mt-12 pt-8 border-t-4 border-dashed border-slate-300" style={{ pageBreakBefore: 'always' }}>

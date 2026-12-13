@@ -1698,6 +1698,22 @@ ${effectiveCoreSummary}
 ---`;
       }).join('\n');
 
+      const grandTotals = options.contentBlocks.reduce(
+        (acc, b) => {
+          acc.mcKnow += b.numMultipleChoice?.knowledge || 0;
+          acc.mcComp += b.numMultipleChoice?.comprehension || 0;
+          acc.mcApp += b.numMultipleChoice?.application || 0;
+          acc.tf += b.numTrueFalse || 0;
+          acc.essayKnow += b.numEssay?.knowledge || 0;
+          acc.essayComp += b.numEssay?.comprehension || 0;
+          acc.essayApp += b.numEssay?.application || 0;
+          return acc;
+        },
+        { mcKnow: 0, mcComp: 0, mcApp: 0, tf: 0, essayKnow: 0, essayComp: 0, essayApp: 0 }
+      );
+      const totalAllMC = grandTotals.mcKnow + grandTotals.mcComp + grandTotals.mcApp;
+      const totalAllEssay = grandTotals.essayKnow + grandTotals.essayComp + grandTotals.essayApp;
+
       const prompt = `
 Hãy đóng vai một chuyên gia ra đề kiểm tra môn Tin học THPT tại Việt Nam.
 Nhiệm vụ của bạn là tạo ra bộ câu hỏi kiểm tra/ôn tập bằng tiếng Việt, tuân thủ TUYỆT ĐỐI 6 NGUYÊN TẮC BẮT BUỘC sau đây:
@@ -1759,6 +1775,11 @@ CÁC QUY TẮC SƯ PHẠM BỔ TRỢ:
 - Khi câu hỏi có chứa đoạn mã nguồn (Python, HTML, CSS, SQL), trình bày mỗi lệnh/thẻ trên 1 dòng riêng bằng ký tự xuống dòng (\\n) và thụt lề đúng chuẩn (4 dấu cách).
 - Thời gian làm bài: ${options.duration} phút.
 ${options.title ? `- Tiêu đề đề kiểm tra bắt buộc: "${options.title.trim()}"` : ''}
+
+TỔNG HỢP SỐ LƯỢNG CÂU HỎI BẮT BUỘC TOÀN ĐỀ (${options.contentBlocks.length} bài/phần):
+- Tổng câu Trắc nghiệm 4 lựa chọn (multipleChoiceQuestions): ĐÚNG ${totalAllMC} câu (${grandTotals.mcKnow} Nhận biết, ${grandTotals.mcComp} Thông hiểu, ${grandTotals.mcApp} Vận dụng).
+- Tổng câu Đúng/Sai (trueFalseQuestions): ĐÚNG ${grandTotals.tf} câu (mỗi câu gồm 1 tình huống cụ thể + 4 nhận định a, b, c, d).
+- Tổng câu Tự luận (essayQuestions): ĐÚNG ${totalAllEssay} câu (${grandTotals.essayKnow} Nhận biết, ${grandTotals.essayComp} Thông hiểu, ${grandTotals.essayApp} Vận dụng).
 
 DANH SÁCH CÁC BÀI HỌC VÀ NỘI DUNG CỐT LÕI ĐƯỢC YÊU CẦU:
 ${contentBlocksPrompt}
