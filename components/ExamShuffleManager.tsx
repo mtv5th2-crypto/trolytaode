@@ -6,6 +6,7 @@ import {
   cleanOptionText,
   ShuffleOptions,
   buildMasterQuestionMapping,
+  buildMasterTFMapping,
   buildGradingSheetRows,
   convertTestMathToImages,
   containsMathFormula
@@ -87,6 +88,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(true);
   const [shuffleOptions, setShuffleOptions] = useState<boolean>(true);
   const [shuffleTFQuestions, setShuffleTFQuestions] = useState<boolean>(true);
+  const [shuffleTFStatements, setShuffleTFStatements] = useState<boolean>(true);
   const [shuffleEssay, setShuffleEssay] = useState<boolean>(false);
   const [convertMathToImages, setConvertMathToImages] = useState<boolean>(true);
 
@@ -156,6 +158,11 @@ export const ExamShuffleManager: React.FC<Props> = ({
     return buildMasterQuestionMapping(variants, test);
   }, [variants, test]);
 
+  const masterTFMappingRows = useMemo(() => {
+    if (!test || variants.length === 0) return [];
+    return buildMasterTFMapping(variants, test);
+  }, [variants, test]);
+
   // Mảng phiếu đáp án chấm thi nhanh theo bài làm học sinh
   const gradingSheetRows = useMemo(() => {
     if (variants.length === 0) return [];
@@ -188,6 +195,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
       shuffleQuestions,
       shuffleOptions,
       shuffleTFQuestions,
+      shuffleTFStatements,
       shuffleEssay,
       convertMathToImages,
     };
@@ -306,6 +314,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
         shuffleQuestions,
         shuffleOptions,
         shuffleTFQuestions,
+        shuffleTFStatements,
         shuffleEssay,
       };
       const initialVariants = createTeacherShuffledVariants(test, targetCodes, options);
@@ -401,17 +410,47 @@ export const ExamShuffleManager: React.FC<Props> = ({
     let text = '';
     if (matrixSubView === 'master_mapping') {
       text = `BẢNG ĐỐI CHIẾU CÂU HỎI THEO ĐỀ GỐC (ĐỒNG NHẤT 100% CÂU HỎI & ĐÁP ÁN)\n`;
-      text += `Câu gốc\tNội dung câu hỏi\tPhương án đúng chuẩn\t` + variants.map(v => `Mã ${v.variantCode}`).join('\t') + `\tTrạng thái\n`;
-      masterMappingRows.forEach(row => {
-        const placements = row.variantPlacements.map(p => `Câu ${p.newQNum} (${p.answerLetter})`).join('\t');
-        text += `Câu ${row.originalQNum}\t${row.questionText}\t${cleanOptionText(row.correctOptionText)}\t${placements}\tNhất quán 100%\n`;
-      });
+      if (masterMappingRows.length > 0) {
+        text += `PHẦN I: TRẮC NGHIỆM NHIỀU LỰA CHỌN\n`;
+        text += `Câu gốc\tNội dung câu hỏi\tPhương án đúng chuẩn\t` + variants.map(v => `Mã ${v.variantCode}`).join('\t') + `\tTrạng thái\n`;
+        masterMappingRows.forEach(row => {
+          const placements = row.variantPlacements.map(p => `Câu ${p.newQNum} (${p.answerLetter})`).join('\t');
+          const rowOk = row.variantPlacements.every(p => p.isConsistent);
+          text += `Câu ${row.originalQNum}\t${row.questionText}\t${cleanOptionText(row.correctOptionText)}\t${placements}\t${rowOk ? 'Khớp 100%' : 'Cần kiểm tra'}\n`;
+        });
+      }
+      if (masterTFMappingRows.length > 0) {
+        text += `\nPHẦN II: TRẮC NGHIỆM ĐÚNG / SAI\n`;
+        text += `Câu gốc\tTình huống & Đáp án gốc\t` + variants.map(v => `Mã ${v.variantCode}`).join('\t') + `\tTrạng thái\n`;
+        masterTFMappingRows.forEach(row => {
+          const origAns = row.originalStatements.map(s => `${s.originalLetter}:${s.answer ? 'Đ' : 'S'}`).join(' ');
+          const placements = row.variantPlacements
+            .map(vp => `Câu ${vp.newQNum} (${vp.statements.map(s => `${s.char}(${s.originalChar}):${s.answer ? 'Đ' : 'S'}`).join(', ')})`)
+            .join('\t');
+          const rowOk = row.variantPlacements.every(vp => vp.isConsistent);
+          text += `Câu ${row.originalQNum}\t${origAns}\t${placements}\t${rowOk ? 'Khớp 100%' : 'Cần kiểm tra'}\n`;
+        });
+      }
     } else {
-      text = `PHIẾU ĐÁP ÁN CHẤM THI TRẮC NGHIỆM (${variants.map(v => `Mã ${v.variantCode}`).join(' | ')})\n\n`;
-      text += `Câu\t` + variants.map(v => `Mã ${v.variantCode}`).join('\t') + '\n';
-      gradingSheetRows.forEach(row => {
-        text += `Câu ${row.qNum}\t` + row.variantAnswers.map(a => a.answer).join('\t') + '\n';
-      });
+      text = `PHIẾU ĐÁP ÁN CHẤM THI (${variants.map(v => `Mã ${v.variantCode}`).join(' | ')})\n\n`;
+      if (gradingSheetRows.length > 0) {
+        text += `PHẦN I: TRẮC NGHIỆM NHIỀU LỰA CHỌN\n`;
+        text += `Câu\t` + variants.map(v => `Mã ${v.variantCode}`).join('\t') + '\n';
+        gradingSheetRows.forEach(row => {
+          text += `Câu ${row.qNum}\t` + row.variantAnswers.map(a => a.answer).join('\t') + '\n';
+        });
+      }
+      if (tfCount > 0) {
+        text += `\nPHẦN II: TRẮC NGHIỆM ĐÚNG / SAI\n`;
+        text += `Câu\t` + variants.map(v => `Mã ${v.variantCode}`).join('\t') + '\n';
+        for (let t = 0; t < tfCount; t++) {
+          const vals = variants.map(v => {
+            const st = v.test.trueFalseQuestions[t]?.statements || [];
+            return st.map((s, idx) => `${String.fromCharCode(97 + idx)}:${s.answer ? 'Đ' : 'S'}`).join('; ');
+          });
+          text += `Câu ${t + 1}\t` + vals.join('\t') + '\n';
+        }
+      }
     }
 
     navigator.clipboard.writeText(text).then(() => {
@@ -646,36 +685,50 @@ export const ExamShuffleManager: React.FC<Props> = ({
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
               3. Tùy chọn xáo trộn
             </label>
-            <div className="space-y-1.5">
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={shuffleQuestions}
-                  onChange={e => setShuffleQuestions(e.target.checked)}
-                  className="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5"
-                />
-                <span>Đảo thứ tự câu hỏi trắc nghiệm</span>
-              </label>
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-800">1. Trắc nghiệm nhiều lựa chọn</div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shuffleQuestions}
+                    onChange={e => setShuffleQuestions(e.target.checked)}
+                    className="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5"
+                  />
+                  <span>Trộn thứ tự câu hỏi</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shuffleOptions}
+                    onChange={e => setShuffleOptions(e.target.checked)}
+                    className="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5"
+                  />
+                  <span>Trộn phương án trả lời (A, B, C, D)</span>
+                </label>
+              </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={shuffleOptions}
-                  onChange={e => setShuffleOptions(e.target.checked)}
-                  className="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5"
-                />
-                <span>Đảo vị trí 4 phương án A, B, C, D</span>
-              </label>
-
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={shuffleTFQuestions}
-                  onChange={e => setShuffleTFQuestions(e.target.checked)}
-                  className="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5"
-                />
-                <span>Đảo câu hỏi Đúng / Sai</span>
-              </label>
+              <div className="p-2.5 rounded-xl bg-sky-50/60 border border-sky-200/80 space-y-1.5">
+                <div className="text-[11px] font-bold text-sky-900">2. Trắc nghiệm Đúng / Sai</div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shuffleTFQuestions}
+                    onChange={e => setShuffleTFQuestions(e.target.checked)}
+                    className="rounded text-sky-600 focus:ring-sky-500 w-3.5 h-3.5"
+                  />
+                  <span>Trộn thứ tự câu hỏi</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shuffleTFStatements}
+                    onChange={e => setShuffleTFStatements(e.target.checked)}
+                    className="rounded text-sky-600 focus:ring-sky-500 w-3.5 h-3.5"
+                  />
+                  <span>Trộn phương án trả lời (ý a, b, c, d)</span>
+                </label>
+              </div>
 
               <label className="flex items-start gap-2 text-xs text-indigo-950 cursor-pointer bg-indigo-50/90 hover:bg-indigo-100/90 p-2 rounded-xl border border-indigo-200 transition mt-2">
                 <input
@@ -976,17 +1029,27 @@ export const ExamShuffleManager: React.FC<Props> = ({
               </div>
 
               {/* SUB-VIEW A: MASTER QUESTION MAPPING TABLE (CAM KẾT NHẤT QUÁN 100%) */}
-              {matrixSubView === 'master_mapping' && (
+              {matrixSubView === 'master_mapping' && (() => {
+                const isAllVerified =
+                  masterMappingRows.every(r => r.variantPlacements.every(p => p.isConsistent)) &&
+                  masterTFMappingRows.every(r => r.variantPlacements.every(vp => vp.isConsistent));
+                return (
                 <div className="space-y-4">
-                  <div className="p-3 bg-purple-50/70 border border-purple-200 rounded-xl text-xs text-purple-900 flex items-center justify-between gap-3">
+                  <div className={`p-3 border rounded-xl text-xs flex items-center justify-between gap-3 ${
+                    isAllVerified
+                      ? 'bg-purple-50/70 border-purple-200 text-purple-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}>
                     <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${isAllVerified ? 'text-emerald-600' : 'text-rose-600'}`} />
                       <span>
-                        <strong>Bảo đảm nhất quán tuyệt đối:</strong> Mỗi hàng tương ứng với 1 câu hỏi gốc. Trong mọi mã đề, dù câu hỏi bị đảo vị trí (Câu X) và các phương án bị tráo thứ tự (A, B, C, D), <strong>đáp án đúng luôn chỉ về cùng một nội dung phương án chuẩn xác!</strong>
+                        <strong>Bảo đảm nhất quán tuyệt đối:</strong> Mỗi hàng tương ứng với 1 câu hỏi gốc. Trong mọi mã đề, dù câu hỏi bị đảo vị trí (Câu X) và các phương án bị tráo thứ tự (A, B, C, D hoặc a, b, c, d), <strong>đáp án đúng luôn chỉ về cùng một nội dung chuẩn xác!</strong>
                       </span>
                     </div>
-                    <span className="shrink-0 px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg font-bold text-[11px]">
-                      ✓ 100% Đồng nhất
+                    <span className={`shrink-0 px-2.5 py-1 rounded-lg font-bold text-[11px] ${
+                      isAllVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                    }`}>
+                      {isAllVerified ? '✓ 100% Đồng nhất' : '⚠ Cần kiểm tra'}
                     </span>
                   </div>
 
@@ -1040,10 +1103,16 @@ export const ExamShuffleManager: React.FC<Props> = ({
                               );
                             })}
                             <td className="py-3 px-3 text-center">
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>Khớp 100%</span>
-                              </span>
+                              {row.variantPlacements.every(p => p.isConsistent) ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Khớp 100%</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full border border-rose-300">
+                                  <span>Cần kiểm tra</span>
+                                </span>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -1051,7 +1120,8 @@ export const ExamShuffleManager: React.FC<Props> = ({
                     </table>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* SUB-VIEW B: GRADING SHEET (PHIẾU ĐÁP ÁN CHẤM BÀI TRẮC NGHIỆM) */}
               {matrixSubView === 'grading_key' && (
@@ -1116,13 +1186,17 @@ export const ExamShuffleManager: React.FC<Props> = ({
                   {/* Compact Answer Strips for each variant */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {variants.map(v => (
-                      <div key={v.variantCode} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-                        <div className="flex items-center justify-between mb-2">
+                      <div key={v.variantCode} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+                        <div className="flex items-center justify-between">
                           <span className="font-bold text-slate-900 text-xs">Mã đề {v.variantCode} - Đáp án nhanh:</span>
                           <button
                             onClick={() => {
-                              const str = v.test.multipleChoiceQuestions.map((q, idx) => `${idx + 1}:${q.answer}`).join('  ');
-                              navigator.clipboard.writeText(str);
+                              const mcStr = v.test.multipleChoiceQuestions.map((q, idx) => `${idx + 1}:${q.answer}`).join('  ');
+                              const tfStr = (v.test.trueFalseQuestions || [])
+                                .map((q, idx) => `Đ/S ${idx + 1}: ${(q.statements || []).map((s, sIdx) => `${String.fromCharCode(97 + sIdx)}:${s.answer ? 'Đ' : 'S'}`).join(',')}`)
+                                .join(' | ');
+                              const fullStr = [mcStr, tfStr].filter(Boolean).join('\n');
+                              navigator.clipboard.writeText(fullStr);
                               showToast(`Đã sao chép đáp án nhanh Mã đề ${v.variantCode}`);
                             }}
                             className="text-[11px] text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1"
@@ -1138,6 +1212,15 @@ export const ExamShuffleManager: React.FC<Props> = ({
                             </span>
                           ))}
                         </div>
+                        {(v.test.trueFalseQuestions?.length || 0) > 0 && (
+                          <div className="flex flex-wrap gap-1.5 text-[11px] font-mono pt-1 border-t border-slate-200">
+                            {v.test.trueFalseQuestions.map((q, qIdx) => (
+                              <span key={qIdx} className="px-2 py-0.5 bg-sky-50 border border-sky-200 rounded text-sky-900 font-bold">
+                                Đ/S {qIdx + 1}: {(q.statements || []).map((s, sIdx) => `${String.fromCharCode(97 + sIdx)}:${s.answer ? 'Đ' : 'S'}`).join(' ')}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1146,30 +1229,103 @@ export const ExamShuffleManager: React.FC<Props> = ({
 
               {/* True/False Matrix Table if exists */}
               {tfCount > 0 && (
-                <div className="mt-8">
-                  <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+                <div className="mt-8 space-y-4">
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-sky-600" />
-                    <span>Phần II: Đáp án Đúng / Sai ({tfCount} câu)</span>
+                    <span>Phần II: Đáp án & đối chiếu Đúng / Sai ({tfCount} câu)</span>
                   </h4>
-                  <div className="overflow-x-auto rounded-2xl border border-slate-200">
-                    <table className="w-full text-left text-xs sm:text-sm">
-                      <thead className="bg-slate-100 text-slate-700 uppercase font-black text-[11px] tracking-wider border-b border-slate-200">
-                        <tr>
-                          <th className="py-3 px-4 text-center w-24">Câu số</th>
-                          {variants.map(v => (
-                            <th key={v.variantCode} className="py-3 px-4 text-center bg-sky-50/70 border-x border-sky-100 font-black text-sky-900">
-                              Mã đề {v.variantCode} (a - b - c - d)
-                            </th>
+
+                  {matrixSubView === 'master_mapping' && masterTFMappingRows.length > 0 && (
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                      <table className="w-full text-left text-xs sm:text-sm">
+                        <thead className="bg-slate-100 text-slate-700 uppercase font-black text-[11px] tracking-wider border-b border-slate-200">
+                          <tr>
+                            <th className="py-3 px-3.5 text-center w-20">Câu gốc</th>
+                            <th className="py-3 px-4 min-w-[240px]">Tình huống & Đáp án chuẩn (gốc)</th>
+                            {variants.map(v => (
+                              <th key={v.variantCode} className="py-3 px-3 text-center bg-sky-50/70 border-x border-sky-100 font-black text-sky-900 min-w-[165px]">
+                                Mã đề {v.variantCode}
+                              </th>
+                            ))}
+                            <th className="py-3 px-3 text-center w-28">Xác thực</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {masterTFMappingRows.map(row => (
+                            <tr key={row.originalIndex} className="hover:bg-sky-50/30 transition">
+                              <td className="py-3 px-3.5 text-center font-bold text-slate-800 bg-slate-50/70">
+                                Câu {row.originalQNum}
+                              </td>
+                              <td className="py-3 px-4 text-slate-700">
+                                <div className="font-semibold text-slate-900 line-clamp-2"><MathText text={row.scenario} /></div>
+                                <div className="flex flex-wrap gap-1 mt-1.5">
+                                  {row.originalStatements.map(os => (
+                                    <span
+                                      key={os.originalLetter}
+                                      className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                                        os.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                                      }`}
+                                    >
+                                      {os.originalLetter}:{os.answer ? 'Đ' : 'S'}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              {row.variantPlacements.map(vp => (
+                                <td key={vp.variantCode} className="py-3 px-3 text-center border-x border-sky-50 bg-white">
+                                  <div className="text-xs font-bold text-slate-700 mb-1">Câu {vp.newQNum}</div>
+                                  <div className="flex flex-wrap items-center justify-center gap-1">
+                                    {vp.statements.map(st => (
+                                      <span
+                                        key={st.char}
+                                        className={`px-1.5 py-0.5 rounded text-[10.5px] font-bold ${
+                                          st.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                                        }`}
+                                        title={`Ý ${st.char} (gốc: ý ${st.originalChar})`}
+                                      >
+                                        {st.char}({st.originalChar}):{st.answer ? 'Đ' : 'S'}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </td>
+                              ))}
+                              <td className="py-3 px-3 text-center">
+                                {row.variantPlacements.every(vp => vp.isConsistent) ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>Khớp 100%</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full border border-rose-300">
+                                    <span>Cần kiểm tra</span>
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
                           ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {Array.from({ length: tfCount }).map((_, tIdx) => {
-                          const qNum = mcCount + tIdx + 1;
-                          return (
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {matrixSubView === 'grading_key' && (
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                      <table className="w-full text-left text-xs sm:text-sm">
+                        <thead className="bg-slate-100 text-slate-700 uppercase font-black text-[11px] tracking-wider border-b border-slate-200">
+                          <tr>
+                            <th className="py-3 px-4 text-center w-24">Câu số</th>
+                            {variants.map(v => (
+                              <th key={v.variantCode} className="py-3 px-4 text-center bg-sky-50/70 border-x border-sky-100 font-black text-sky-900">
+                                Mã đề {v.variantCode} (a - b - c - d)
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {Array.from({ length: tfCount }).map((_, tIdx) => (
                             <tr key={tIdx} className="hover:bg-slate-50">
                               <td className="py-3 px-4 text-center font-bold text-slate-800 bg-slate-50/50">
-                                Câu {qNum}
+                                Câu {tIdx + 1}
                               </td>
                               {variants.map(v => {
                                 const q = v.test.trueFalseQuestions[tIdx];
@@ -1194,11 +1350,11 @@ export const ExamShuffleManager: React.FC<Props> = ({
                                 );
                               })}
                             </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1737,11 +1893,20 @@ export const ExamShuffleManager: React.FC<Props> = ({
                         </div>
 
                         <div className="space-y-3">
-                          {currentVariant.test.trueFalseQuestions.map((q, tfIdx) => (
+                          {currentVariant.test.trueFalseQuestions.map((q, tfIdx) => {
+                            const tfMapping = currentVariant.tfMappings[tfIdx];
+                            return (
                             <div key={tfIdx} className="px-3 py-2 rounded-xl border border-slate-200 bg-white question-print-block">
-                              <div className="text-sm sm:text-[15px] leading-snug mb-1.5 text-justify">
-                                <span className="font-bold text-slate-900 mr-1">Câu {tfIdx + 1}:</span>
-                                <MathText text={q.scenario} />
+                              <div className="flex items-start justify-between gap-3 mb-1.5">
+                                <div className="text-sm sm:text-[15px] leading-snug text-justify flex-1">
+                                  <span className="font-bold text-slate-900 mr-1">Câu {tfIdx + 1}:</span>
+                                  <MathText text={q.scenario} />
+                                </div>
+                                {showAnswers && tfMapping && (
+                                  <span className="shrink-0 px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md text-[11px] font-semibold font-sans">
+                                    (Đề gốc: Câu {tfMapping.originalIndex + 1})
+                                  </span>
+                                )}
                               </div>
 
                               {q.imageUrl && (
@@ -1753,6 +1918,7 @@ export const ExamShuffleManager: React.FC<Props> = ({
                               <div className="space-y-1 pl-4">
                                 {(q.statements || []).map((s, sIdx) => {
                                   const char = String.fromCharCode(97 + sIdx);
+                                  const stMapping = tfMapping?.statementMappings?.[sIdx];
                                   return (
                                     <div key={sIdx} className="flex items-start justify-between gap-3 text-xs sm:text-[14px]">
                                       <div className="flex items-start gap-1.5 flex-1">
@@ -1760,18 +1926,26 @@ export const ExamShuffleManager: React.FC<Props> = ({
                                         <span className="text-slate-900 text-justify flex-1"><MathText text={s.statement} /></span>
                                       </div>
                                       {showAnswers && (
-                                        <span className={`shrink-0 px-2 py-0.5 rounded-full font-bold text-xs font-sans ${
-                                          s.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                                        }`}>
-                                          {s.answer ? 'ĐÚNG' : 'SAI'}
-                                        </span>
+                                        <div className="flex items-center gap-1.5 shrink-0 font-sans">
+                                          {stMapping && (
+                                            <span className="text-[10.5px] text-slate-500">
+                                              (ý gốc: {stMapping.originalLetter})
+                                            </span>
+                                          )}
+                                          <span className={`px-2 py-0.5 rounded-full font-bold text-xs ${
+                                            s.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                                          }`}>
+                                            {s.answer ? 'ĐÚNG' : 'SAI'}
+                                          </span>
+                                        </div>
                                       )}
                                     </div>
                                   );
                                 })}
                               </div>
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -1838,17 +2012,33 @@ export const ExamShuffleManager: React.FC<Props> = ({
               })()}
 
               {/* Bottom Quick Answer Strip for this variant */}
-              <div className="mt-8 p-4 bg-slate-100 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs font-bold text-slate-700">
-                  Đáp án nhanh Mã đề {currentVariant.variantCode}:
+              <div className="mt-8 p-4 bg-slate-100 rounded-2xl border border-slate-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs font-bold text-slate-700">
+                    Đáp án nhanh Mã đề {currentVariant.variantCode}:
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {currentVariant.test.multipleChoiceQuestions.map((q, idx) => (
+                      <span key={idx} className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold text-indigo-900">
+                        {idx + 1}:{q.answer}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  {currentVariant.test.multipleChoiceQuestions.map((q, idx) => (
-                    <span key={idx} className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold text-indigo-900">
-                      {idx + 1}:{q.answer}
-                    </span>
-                  ))}
-                </div>
+                {(currentVariant.test.trueFalseQuestions?.length || 0) > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+                    <div className="text-xs font-bold text-sky-900">
+                      Phần Đúng / Sai:
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      {currentVariant.test.trueFalseQuestions.map((q, idx) => (
+                        <span key={idx} className="px-2 py-0.5 bg-sky-50 border border-sky-200 rounded font-bold text-sky-900">
+                          Câu {idx + 1}: {(q.statements || []).map((s, sIdx) => `${String.fromCharCode(97 + sIdx)}:${s.answer ? 'Đ' : 'S'}`).join(' ')}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

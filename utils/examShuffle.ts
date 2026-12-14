@@ -275,6 +275,28 @@ export function hasRelativeOptionReferences(options: { A?: string; B?: string; C
 }
 
 /**
+ * Làm sạch tiền tố ý a), b), c), d) ở đầu nội dung nhận định Đúng/Sai trước khi trộn
+ */
+export function cleanTFStatementText(text: string): string {
+  if (!text) return '';
+  return String(text)
+    .trim()
+    .replace(/^(?:\([a-dA-D]\)|\[[a-dA-D]\]|[a-dA-D][\.\:\)])\s+/, '')
+    .trim();
+}
+
+/**
+ * Kiểm tra xem các ý Đúng/Sai có phụ thuộc vị trí (ví dụ: "ý a) và ý b)", "các ý trên") hay không
+ */
+export function hasRelativeTFStatementReferences(statements: { statement?: string }[]): boolean {
+  return (statements || []).some(s =>
+    /\b(?:cả\s+(?:hai|ba|bốn)\s+ý|ý\s+[a-d]\s*(?:,|và)\s*(?:ý\s+)?[a-d]|nhận\s+định\s+[a-d]\s+và\s+[a-d]|các\s+ý\s+trên)\b/i.test(
+      s?.statement || ''
+    )
+  );
+}
+
+/**
  * Chuẩn hóa lựa chọn của học sinh về dạng 'A' | 'B' | 'C' | 'D'
  */
 export function normalizeChoiceLetter(val: any): 'A' | 'B' | 'C' | 'D' | '' {
@@ -399,29 +421,28 @@ export function createStudentShuffledTest(
   options?: {
     shuffleQuestions?: boolean;
     shuffleOptions?: boolean;
+    shuffleTFQuestions?: boolean;
+    shuffleTFStatements?: boolean;
     convertMathToImages?: boolean;
   }
 ): StudentShuffledTest {
   const isReload = Boolean(variantCodeInput && variantCodeInput.trim() !== '');
   const variantCode = isReload ? variantCodeInput!.trim() : generateVariantCode();
   
-  // Tự động chuyển đổi công thức toán thành hình ảnh nếu được yêu cầu
-  const effectiveMasterTest = options?.convertMathToImages 
-    ? convertTestMathToImages(masterTest) 
-    : masterTest;
-  
-  // Nếu là học sinh tải lại phiên -> dùng Seeded PRNG theo mã đề để giữ nguyên trật tự đề thi đã phát
-  // Nếu là học sinh mới quét mã -> dùng hạt giống ngẫu nhiên độc lập đảm bảo không trùng đề với bạn bên cạnh
+  // Chỉ dùng PRNG theo mã đề nếu tải lại phiên; dùng ngẫu nhiên mới nếu học sinh mới
+  // LƯU Ý: Chuyển đổi công thức toán thành ảnh (nếu bật) sẽ thực hiện SAU KHI trộn để không đóng băng số Câu/A/B/C/D cũ
   const rng = isReload 
     ? createSeededRng(`variant_${variantCode}_seed`) 
     : createSeededRng(`new_student_${variantCode}_${Date.now()}_${Math.random()}`);
 
   const shouldShuffleQuestions = options?.shuffleQuestions !== false;
   const shouldShuffleOptions = options?.shuffleOptions !== false;
+  const shouldShuffleTFQuestions = options?.shuffleTFQuestions ?? shouldShuffleQuestions;
+  const shouldShuffleTFStatements = options?.shuffleTFStatements ?? shouldShuffleOptions;
 
   // 1. Trộn câu hỏi trắc nghiệm (với thuật toán bảo toàn chùm câu hỏi đoạn văn môn Tiếng Anh)
-  const indexedMC = (effectiveMasterTest.multipleChoiceQuestions || []).map((q, idx) => ({
-    originalIndex: idx, // Đảm bảo luôn trỏ đúng vào chỉ số trong masterTest
+  const indexedMC = (masterTest.multipleChoiceQuestions || []).map((q, idx) => ({
+    originalIndex: typeof q.originalIndex === 'number' ? q.originalIndex : idx, // Đảm bảo luôn trỏ đúng vào chỉ số trong masterTest
     originalQuestion: q,
   }));
   const shuffledMC = groupAwareShuffleQuestions(indexedMC, rng, shouldShuffleQuestions);
@@ -429,6 +450,9 @@ export function createStudentShuffledTest(
   const studentMCQuestions: ShuffledMCQuestion[] = shuffledMC.map((item, newIdx) => {
     const origQ = item.originalQuestion;
     
+    // Xác định đáp án đúng gốc TRÊN DỮ LIỆU GỐC (để không làm mất thẻ [ĐÁP_ÁN_ĐƯỢC_ĐÁNH_DẤU:])
+    const origCorrectAnswer = detectCorrectOptionLetter(origQ.answer, origQ.options, origQ.correctAnswerText);
+
     // Làm sạch nội dung từng phương án (loại bỏ các chữ cái tiền tố như "A. ", "B. ")
     const cleanA = cleanOptionText(origQ.options?.A || '');
     const cleanB = cleanOptionText(origQ.options?.B || '');
@@ -436,7 +460,6 @@ export function createStudentShuffledTest(
     const cleanD = cleanOptionText(origQ.options?.D || '');
 
     const cleanOrigOptions = { A: cleanA, B: cleanB, C: cleanC, D: cleanD };
-    const origCorrectAnswer = detectCorrectOptionLetter(origQ.answer, cleanOrigOptions, origQ.correctAnswerText);
     const resolvedCorrectText = cleanOrigOptions[origCorrectAnswer] || cleanOptionText(origQ.correctAnswerText || '');
 
     // Tạo 4 phương án kèm chữ cái gốc của đề chuẩn giáo viên và hình ảnh tương ứng
@@ -502,19 +525,22 @@ export function createStudentShuffledTest(
     };
   });
 
-  // 2. Trộn câu hỏi Đúng/Sai (giữ nguyên tình huống hoặc xáo trộn thứ tự câu)
-  const indexedTF = (effectiveMasterTest.trueFalseQuestions || []).map((q, idx) => ({
+  // 2. Trộn câu hỏi Đúng/Sai (trộn cả thứ tự câu hỏi và thứ tự 4 ý trả lời a, b, c, d)
+  const indexedTF = (masterTest.trueFalseQuestions || []).map((q, idx) => ({
     originalIndex: idx,
     originalQuestion: q,
   }));
-  const shuffledTF = shouldShuffleQuestions ? shuffleArray(indexedTF, rng) : indexedTF;
+  const shuffledTF = shouldShuffleTFQuestions ? shuffleArray(indexedTF, rng) : indexedTF;
 
   const studentTFQuestions: ShuffledTFQuestion[] = shuffledTF.map((item, newIdx) => {
     const origQ = item.originalQuestion;
     const indexedStatements = (origQ.statements || []).map((s, sIdx) => ({
       originalIndex: sIdx,
-      statement: s.statement,
+      statement: cleanTFStatementText(s.statement),
     }));
+    const canShuffleStatements =
+      shouldShuffleTFStatements && !hasRelativeTFStatementReferences(origQ.statements || []);
+    const finalStatements = canShuffleStatements ? shuffleArray(indexedStatements, rng) : indexedStatements;
 
     return {
       id: `tf_${newIdx}_orig_${item.originalIndex}`,
@@ -522,12 +548,12 @@ export function createStudentShuffledTest(
       scenario: origQ.scenario,
       imageUrl: origQ.imageUrl,
       imageCaption: origQ.imageCaption,
-      statements: indexedStatements,
+      statements: finalStatements,
     };
   });
 
   // 3. Trộn câu hỏi tự luận
-  const indexedEssay = (effectiveMasterTest.essayQuestions || []).map((q, idx) => ({
+  const indexedEssay = (masterTest.essayQuestions || []).map((q, idx) => ({
     originalIndex: idx,
     originalQuestion: q,
   }));
@@ -544,7 +570,7 @@ export function createStudentShuffledTest(
     };
   });
 
-  return {
+  const baseStudentTest: StudentShuffledTest = {
     title: masterTest.title,
     duration: masterTest.duration,
     variantCode,
@@ -554,6 +580,56 @@ export function createStudentShuffledTest(
     trueFalseQuestions: studentTFQuestions,
     essayQuestions: studentEssayQuestions,
   };
+
+  if (options?.convertMathToImages) {
+    const converted = convertTestMathToImages({
+      title: baseStudentTest.title,
+      duration: baseStudentTest.duration,
+      subject: baseStudentTest.subject,
+      multipleChoiceQuestions: baseStudentTest.multipleChoiceQuestions.map(q => ({
+        question: q.question,
+        options: q.options,
+        answer: 'A',
+        correctAnswerText: q.correctAnswerText,
+        imageUrl: q.imageUrl,
+        imagePosition: q.imagePosition,
+        optionImages: q.optionImages,
+        imageCaption: q.imageCaption,
+      })),
+      trueFalseQuestions: baseStudentTest.trueFalseQuestions.map(q => ({
+        scenario: q.scenario,
+        imageUrl: q.imageUrl,
+        imageCaption: q.imageCaption,
+        statements: q.statements.map(s => ({ statement: s.statement, answer: false })),
+      })),
+      essayQuestions: baseStudentTest.essayQuestions.map(q => ({
+        question: q.question,
+        suggestedAnswer: '',
+        imageUrl: q.imageUrl,
+        imageCaption: q.imageCaption,
+      })),
+    });
+
+    baseStudentTest.multipleChoiceQuestions = baseStudentTest.multipleChoiceQuestions.map((q, i) => ({
+      ...q,
+      imageUrl: converted.multipleChoiceQuestions[i]?.imageUrl ?? q.imageUrl,
+      imagePosition: converted.multipleChoiceQuestions[i]?.imagePosition ?? q.imagePosition,
+      optionImages: converted.multipleChoiceQuestions[i]?.optionImages ?? q.optionImages,
+      imageCaption: converted.multipleChoiceQuestions[i]?.imageCaption ?? q.imageCaption,
+    }));
+    baseStudentTest.trueFalseQuestions = baseStudentTest.trueFalseQuestions.map((q, i) => ({
+      ...q,
+      imageUrl: converted.trueFalseQuestions[i]?.imageUrl ?? q.imageUrl,
+      imageCaption: converted.trueFalseQuestions[i]?.imageCaption ?? q.imageCaption,
+    }));
+    baseStudentTest.essayQuestions = baseStudentTest.essayQuestions.map((q, i) => ({
+      ...q,
+      imageUrl: converted.essayQuestions[i]?.imageUrl ?? q.imageUrl,
+      imageCaption: converted.essayQuestions[i]?.imageCaption ?? q.imageCaption,
+    }));
+  }
+
+  return baseStudentTest;
 }
 
 /**
@@ -607,25 +683,46 @@ export function gradeStudentShuffledSubmission(
     const rawVal = answers.mc?.[studentIdx] ?? (answers.mc as any)?.[String(studentIdx)];
     const rawStudentChoice = normalizeChoiceLetter(rawVal);
     
-    // Làm sạch phương án gốc và xác định đáp án đúng gốc chuẩn xác
+    // Làm sạch phương án gốc và xác định đáp án đúng gốc chuẩn xác (giữ nguyên origQ?.options để nhận diện thẻ [ĐÁP_ÁN_ĐƯỢC_ĐÁNH_DẤU:])
     const origCleanOptions = {
       A: cleanOptionText(origQ?.options?.A || ''),
       B: cleanOptionText(origQ?.options?.B || ''),
       C: cleanOptionText(origQ?.options?.C || ''),
       D: cleanOptionText(origQ?.options?.D || ''),
     };
-    const origCorrectAnswer = detectCorrectOptionLetter(origQ?.answer, origCleanOptions, origQ?.correctAnswerText);
+    const origCorrectAnswer = detectCorrectOptionLetter(origQ?.answer, origQ?.options, origQ?.correctAnswerText);
     const masterCorrectText = (origCleanOptions[origCorrectAnswer] || cleanOptionText(origQ?.correctAnswerText || '')).trim().toLowerCase();
+    const origCorrectImg = origQ?.optionImages?.[origCorrectAnswer] || '';
 
     // Xác định chữ cái đáp án đúng hiện tại trên giao diện học sinh
     let studentCorrectChoice: 'A' | 'B' | 'C' | 'D' = 'A';
     let foundCorrect = false;
 
-    // ƯU TIÊN 1: Khớp chuẩn xác theo nội dung văn bản phương án đúng gốc (BẢO ĐẢM NHẤT QUÁN 100%)
-    if (masterCorrectText) {
+    // ƯU TIÊN 1: Đối chiếu trực tiếp qua optionMap (chính xác tuyệt đối cho cả văn bản, công thức, ảnh phương án và trường hợp trùng chữ)
+    if (stQ.optionMap) {
+      for (const letter of ['A', 'B', 'C', 'D'] as const) {
+        if (stQ.optionMap[letter] === origCorrectAnswer) {
+          const stText = cleanOptionText(stQ.options?.[letter] || '').trim().toLowerCase();
+          const stImg = stQ.optionImages?.[letter] || '';
+          const textMatches =
+            !masterCorrectText ||
+            stText === masterCorrectText ||
+            (normalizeMathText(masterCorrectText) !== '' && normalizeMathText(stText) === normalizeMathText(masterCorrectText));
+          const imgMatches = !origCorrectImg || !stImg || stImg === origCorrectImg;
+          if (textMatches && imgMatches) {
+            studentCorrectChoice = letter;
+            foundCorrect = true;
+            break;
+          }
+        }
+      }
+    }
+
+    // ƯU TIÊN 2: Khớp theo nội dung văn bản phương án đúng gốc
+    if (!foundCorrect && masterCorrectText) {
       for (const letter of ['A', 'B', 'C', 'D'] as const) {
         const stText = cleanOptionText(stQ.options?.[letter] || '').trim().toLowerCase();
-        if (stText && (stText === masterCorrectText || normalizeMathText(stText) === normalizeMathText(masterCorrectText))) {
+        if (stText && (stText === masterCorrectText || (normalizeMathText(masterCorrectText) !== '' && normalizeMathText(stText) === normalizeMathText(masterCorrectText)))) {
           studentCorrectChoice = letter;
           foundCorrect = true;
           break;
@@ -633,7 +730,18 @@ export function gradeStudentShuffledSubmission(
       }
     }
 
-    // ƯU TIÊN 2: Đối chiếu qua optionMap
+    // ƯU TIÊN 3: Khớp theo ảnh phương án gốc (khi phương án chỉ có hình ảnh)
+    if (!foundCorrect && origCorrectImg) {
+      for (const letter of ['A', 'B', 'C', 'D'] as const) {
+        if (stQ.optionImages?.[letter] === origCorrectImg) {
+          studentCorrectChoice = letter;
+          foundCorrect = true;
+          break;
+        }
+      }
+    }
+
+    // ƯU TIÊN 4: Dự phòng qua optionMap nếu các bước trên chưa khớp
     if (!foundCorrect && stQ.optionMap) {
       for (const letter of ['A', 'B', 'C', 'D'] as const) {
         if (stQ.optionMap[letter] === origCorrectAnswer) {
@@ -648,20 +756,20 @@ export function gradeStudentShuffledSubmission(
     let isCorrect = false;
     if (rawStudentChoice) {
       const studentSelectedText = cleanOptionText(stQ.options?.[rawStudentChoice] || '').trim().toLowerCase();
-      // 1. So khớp chữ cái hiển thị của học sinh với chữ cái đúng đã tìm
+      // 1. So khớp chữ cái hiển thị của học sinh với chữ cái đúng đã xác định
       if (rawStudentChoice === studentCorrectChoice) {
         isCorrect = true;
-      } 
-      // 2. So khớp trực tiếp nội dung chữ phương án học sinh chọn với phương án đúng gốc
-      else if (masterCorrectText && studentSelectedText && (studentSelectedText === masterCorrectText || normalizeMathText(studentSelectedText) === normalizeMathText(masterCorrectText))) {
+      }
+      // 2. So khớp trực tiếp nội dung chữ phương án học sinh chọn với phương án đúng gốc (tránh trường hợp đề gốc có 2 phương án giống nhau)
+      else if (masterCorrectText && studentSelectedText && (studentSelectedText === masterCorrectText || (normalizeMathText(masterCorrectText) !== '' && normalizeMathText(studentSelectedText) === normalizeMathText(masterCorrectText)))) {
         isCorrect = true;
         studentCorrectChoice = rawStudentChoice;
       }
-      // 3. So khớp ánh xạ ngược qua optionMap
-      else if (stQ.optionMap?.[rawStudentChoice] === origCorrectAnswer) {
+      // 3. Nếu chưa tìm thấy theo chữ, đối chiếu ngược qua optionMap
+      else if (!foundCorrect && stQ.optionMap?.[rawStudentChoice] === origCorrectAnswer) {
         isCorrect = true;
         studentCorrectChoice = rawStudentChoice;
-      } 
+      }
     }
 
     if (isCorrect) mcCorrectCount++;
@@ -699,14 +807,18 @@ export function gradeStudentShuffledSubmission(
     let correctInQuestion = 0;
 
     const statementDetails: GradedTFStatementDetail[] = (stQ.statements || []).map((stStatement, stSIdx) => {
+      const stCleanLower = cleanTFStatementText(stStatement.statement).toLowerCase();
       let origStatement = origQ?.statements?.[stStatement.originalIndex];
-      if (!origStatement || origStatement.statement.trim().toLowerCase() !== stStatement.statement.trim().toLowerCase()) {
-        origStatement = origQ?.statements?.find(s => s.statement.trim().toLowerCase() === stStatement.statement.trim().toLowerCase());
+      if (!origStatement || cleanTFStatementText(origStatement.statement).toLowerCase() !== stCleanLower) {
+        const matchedStmt = origQ?.statements?.find(
+          s => cleanTFStatementText(s.statement).toLowerCase() === stCleanLower
+        );
+        if (matchedStmt) origStatement = matchedStmt;
       }
       const studentVal = answers.tf?.[studentQIdx]?.[stSIdx];
-      const correctVal = origStatement?.answer ?? false;
+      const correctVal = Boolean(origStatement?.answer ?? false);
 
-      const isCorrect = studentVal !== undefined && studentVal !== null && studentVal === correctVal;
+      const isCorrect = studentVal !== undefined && studentVal !== null && Boolean(studentVal) === correctVal;
       if (isCorrect) {
         correctInQuestion++;
         tfCorrectStatementsCount++;
@@ -835,6 +947,14 @@ export interface TeacherExamVariant {
     newIndex: number;
     originalIndex: number;
     scenario: string;
+    statementMappings?: {
+      newIndex: number;
+      originalIndex: number;
+      newLetter: string;
+      originalLetter: string;
+      answer: boolean;
+      statementText: string;
+    }[];
   }[];
   essayMappings: {
     newIndex: number;
@@ -847,6 +967,7 @@ export interface ShuffleOptions {
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
   shuffleTFQuestions?: boolean;
+  shuffleTFStatements?: boolean;
   shuffleEssay?: boolean;
   convertMathToImages?: boolean; // Tự động chuyển đổi câu hỏi & phương án có công thức toán thành ảnh khi trộn đề
 }
@@ -854,7 +975,7 @@ export interface ShuffleOptions {
 /**
  * Tạo một mã đề hoàn chỉnh dành cho Giáo viên (kèm đáp án chuẩn xác 100% của từng mã đề sau khi đảo)
  * Đảm bảo:
- * - Nội dung câu hỏi và các phương án được hoán vị ngẫu nhiên
+ * - Nội dung câu hỏi và các phương án được hoán vị ngẫu nhiên (cả Trắc nghiệm nhiều lựa chọn và Đúng/Sai)
  * - Đáp án đúng (answer) được tự động cập nhật khớp tuyệt đối với chữ cái mới của phương án đúng
  * - Không đảo các phương án có chứa từ ngữ phụ thuộc vị trí ("Cả A và B", "Tất cả phương án trên")
  * - Giữ nguyên mã số bài học SGK và lời giải thích tương ứng
@@ -864,14 +985,13 @@ export function createTeacherShuffledVariant(
   variantCode: string,
   options?: ShuffleOptions
 ): TeacherExamVariant {
-  // Tự động chuyển đổi công thức toán học thành dạng ảnh nếu được bật
-  const masterTest = options?.convertMathToImages 
-    ? convertTestMathToImages(masterTestInput) 
-    : masterTestInput;
+  // Trộn câu hỏi & phương án trên dữ liệu gốc trước, sau đó mới chuyển công thức toán sang ảnh (nếu bật)
+  const masterTest = masterTestInput;
 
   const shouldShuffleMCQuestions = options?.shuffleQuestions !== false;
   const shouldShuffleMCOptions = options?.shuffleOptions !== false;
   const shouldShuffleTFQuestions = options?.shuffleTFQuestions !== false;
+  const shouldShuffleTFStatements = options?.shuffleTFStatements !== false;
   const shouldShuffleEssay = options?.shuffleEssay !== false;
 
   const rng = createSeededRng(`teacher_variant_${variantCode}_${masterTest.title}`);
@@ -889,13 +1009,15 @@ export function createTeacherShuffledVariant(
 
   shuffledIndexedMC.forEach((item, newIdx) => {
     const origQ = item.originalQuestion;
+    // Phát hiện đáp án đúng gốc TRÊN origQ.options (bảo toàn thẻ [ĐÁP_ÁN_ĐƯỢC_ĐÁNH_DẤU:])
+    const origCorrectLetter = detectCorrectOptionLetter(origQ.answer, origQ.options, origQ.correctAnswerText);
+
     const cleanA = cleanOptionText(origQ.options?.A || '');
     const cleanB = cleanOptionText(origQ.options?.B || '');
     const cleanC = cleanOptionText(origQ.options?.C || '');
     const cleanD = cleanOptionText(origQ.options?.D || '');
 
     const cleanOrigOptions = { A: cleanA, B: cleanB, C: cleanC, D: cleanD };
-    const origCorrectLetter = detectCorrectOptionLetter(origQ.answer, cleanOrigOptions, origQ.correctAnswerText);
     const correctOptionText = cleanOrigOptions[origCorrectLetter] || cleanOptionText(origQ.correctAnswerText || '');
 
     const origOptionImages = origQ.optionImages || {};
@@ -940,8 +1062,14 @@ export function createTeacherShuffledVariant(
     let newCorrectLetter: 'A' | 'B' | 'C' | 'D' = targetIdx >= 0 ? letters[targetIdx] : 'A';
 
     // BẢO ĐẢM NHẤT QUÁN 100%:
-    // newOptions[newCorrectLetter] PHẢI trùng khớp hoàn toàn với correctOptionText
-    if (newOptions[newCorrectLetter] !== correctOptionText) {
+    // Kiểm tra lại cả nội dung chữ lẫn hình ảnh phương án đúng sau khi tráo
+    const origCorrectImg = origOptionImages[origCorrectLetter] || '';
+    if (origCorrectImg && newOptionImages[newCorrectLetter] !== origCorrectImg) {
+      const matchByImg = letters.find(l => newOptionImages[l] === origCorrectImg);
+      if (matchByImg) {
+        newCorrectLetter = matchByImg;
+      }
+    } else if (correctOptionText && newOptions[newCorrectLetter].trim().toLowerCase() !== correctOptionText.trim().toLowerCase()) {
       const matchByText = letters.find(l => 
         newOptions[l]?.trim().toLowerCase() === correctOptionText.trim().toLowerCase()
       );
@@ -958,11 +1086,13 @@ export function createTeacherShuffledVariant(
       }
     }
 
+    const finalCorrectText = newOptions[newCorrectLetter] || correctOptionText;
+
     newMCQuestions.push({
       question: origQ.question,
       options: newOptions,
       answer: newCorrectLetter,
-      correctAnswerText: correctOptionText,
+      correctAnswerText: finalCorrectText,
       originalIndex: item.originalIndex,
       explanation: origQ.explanation,
       textbookPage: origQ.textbookPage,
@@ -986,12 +1116,12 @@ export function createTeacherShuffledVariant(
       questionText: origQ.question,
       newAnswerLetter: newCorrectLetter,
       originalAnswerLetter: origCorrectLetter,
-      correctOptionText,
+      correctOptionText: finalCorrectText,
       optionMap,
     });
   });
 
-  // 2. Xử lý phần Đúng/Sai
+  // 2. Xử lý phần Đúng/Sai (trộn thứ tự câu hỏi và trộn thứ tự các ý trả lời a, b, c, d)
   const origTF = masterTest.trueFalseQuestions || [];
   const indexedTF = origTF.map((q, idx) => ({
     originalIndex: idx,
@@ -1004,9 +1134,20 @@ export function createTeacherShuffledVariant(
 
   shuffledIndexedTF.forEach((item, newIdx) => {
     const origQ = item.question;
+    const indexedStatements = (origQ.statements || []).map((s, sIdx) => ({
+      originalIndex: sIdx,
+      statementObj: {
+        ...s,
+        statement: cleanTFStatementText(s.statement),
+      },
+    }));
+    const canShuffleTFStmts =
+      shouldShuffleTFStatements && !hasRelativeTFStatementReferences(origQ.statements || []);
+    const finalStatements = canShuffleTFStmts ? shuffleArray(indexedStatements, rng) : indexedStatements;
+
     newTFQuestions.push({
       scenario: origQ.scenario,
-      statements: (origQ.statements || []).map(s => ({ ...s })),
+      statements: finalStatements.map(st => st.statementObj),
       explanation: origQ.explanation,
       textbookPage: origQ.textbookPage,
       imageUrl: origQ.imageUrl,
@@ -1016,6 +1157,14 @@ export function createTeacherShuffledVariant(
       newIndex: newIdx,
       originalIndex: item.originalIndex,
       scenario: origQ.scenario,
+      statementMappings: finalStatements.map((st, sNewIdx) => ({
+        newIndex: sNewIdx,
+        originalIndex: st.originalIndex,
+        newLetter: String.fromCharCode(97 + sNewIdx),
+        originalLetter: String.fromCharCode(97 + st.originalIndex),
+        answer: st.statementObj.answer,
+        statementText: st.statementObj.statement,
+      })),
     });
   });
 
@@ -1045,7 +1194,7 @@ export function createTeacherShuffledVariant(
     });
   });
 
-  const variantTest: Test = {
+  const baseVariantTest: Test = {
     title: masterTest.title,
     duration: masterTest.duration,
     subject: masterTest.subject,
@@ -1054,6 +1203,11 @@ export function createTeacherShuffledVariant(
     trueFalseQuestions: newTFQuestions,
     essayQuestions: newEssayQuestions,
   };
+
+  // Nếu bật chuyển đổi công thức toán thành ảnh, thực hiện SAU KHI trộn để số Câu và nhãn A, B, C, D trong ảnh khớp 100% mã đề mới
+  const variantTest = options?.convertMathToImages
+    ? convertTestMathToImages(baseVariantTest)
+    : baseVariantTest;
 
   return {
     variantCode,
@@ -1072,10 +1226,7 @@ export function createTeacherShuffledVariants(
   variantCodes: string[],
   options?: ShuffleOptions
 ): TeacherExamVariant[] {
-  const effectiveMasterTest = options?.convertMathToImages 
-    ? convertTestMathToImages(masterTest) 
-    : masterTest;
-  return variantCodes.map(code => createTeacherShuffledVariant(effectiveMasterTest, code, options));
+  return variantCodes.map(code => createTeacherShuffledVariant(masterTest, code, options));
 }
 
 export interface MasterQuestionMappingRow {
@@ -1098,15 +1249,105 @@ export interface MasterTFMappingRow {
   originalIndex: number;
   originalQNum: number;
   scenario: string;
+  originalStatements: {
+    originalLetter: string;
+    statementText: string;
+    answer: boolean;
+  }[];
   variantPlacements: {
     variantCode: string;
     newIndex: number;
     newQNum: number;
+    isConsistent: boolean;
     statements: {
       char: string;
+      originalChar: string;
       answer: boolean;
     }[];
   }[];
+}
+
+export function buildMasterTFMapping(
+  variants: TeacherExamVariant[],
+  masterTest: Test
+): MasterTFMappingRow[] {
+  const masterTF = masterTest.trueFalseQuestions || [];
+  return masterTF.map((origQ, origIdx) => {
+    const originalStatements = (origQ.statements || []).map((s, sIdx) => ({
+      originalLetter: String.fromCharCode(97 + sIdx),
+      statementText: cleanTFStatementText(s.statement),
+      answer: Boolean(s.answer),
+    }));
+
+    const variantPlacements = variants.map(v => {
+      const mapping = v.tfMappings.find(m => m.originalIndex === origIdx);
+      if (mapping) {
+        const q = v.test.trueFalseQuestions[mapping.newIndex];
+        const stmts = mapping.statementMappings
+          ? mapping.statementMappings.map(sm => ({
+              char: sm.newLetter,
+              originalChar: sm.originalLetter,
+              answer: Boolean(sm.answer),
+            }))
+          : (q?.statements || []).map((s, sIdx) => ({
+              char: String.fromCharCode(97 + sIdx),
+              originalChar: String.fromCharCode(97 + sIdx),
+              answer: Boolean(s.answer),
+            }));
+
+        const isConsistent = Boolean(
+          q &&
+          q.scenario.trim().toLowerCase() === origQ.scenario.trim().toLowerCase() &&
+          stmts.length === originalStatements.length &&
+          (mapping.statementMappings
+            ? mapping.statementMappings.every(sm => {
+                const origStmt = origQ.statements?.[sm.originalIndex];
+                const placedStmt = q.statements?.[sm.newIndex];
+                return Boolean(
+                  origStmt &&
+                  placedStmt &&
+                  Boolean(sm.answer) === Boolean(origStmt.answer) &&
+                  Boolean(placedStmt.answer) === Boolean(origStmt.answer) &&
+                  cleanTFStatementText(placedStmt.statement).toLowerCase() ===
+                    cleanTFStatementText(origStmt.statement).toLowerCase()
+                );
+              })
+            : (q.statements || []).every((placedStmt, sIdx) => {
+                const origStmt = origQ.statements?.[sIdx];
+                return Boolean(
+                  origStmt &&
+                  Boolean(placedStmt.answer) === Boolean(origStmt.answer) &&
+                  cleanTFStatementText(placedStmt.statement).toLowerCase() ===
+                    cleanTFStatementText(origStmt.statement).toLowerCase()
+                );
+              }))
+        );
+
+        return {
+          variantCode: v.variantCode,
+          newIndex: mapping.newIndex,
+          newQNum: mapping.newIndex + 1,
+          isConsistent,
+          statements: stmts,
+        };
+      }
+      return {
+        variantCode: v.variantCode,
+        newIndex: -1,
+        newQNum: -1,
+        isConsistent: false,
+        statements: [],
+      };
+    });
+
+    return {
+      originalIndex: origIdx,
+      originalQNum: origIdx + 1,
+      scenario: origQ.scenario,
+      originalStatements,
+      variantPlacements,
+    };
+  });
 }
 
 export interface GradingSheetRow {
@@ -1130,13 +1371,14 @@ export function buildMasterQuestionMapping(
 ): MasterQuestionMappingRow[] {
   const masterMC = masterTest.multipleChoiceQuestions || [];
   return masterMC.map((origQ, origIdx) => {
+    const origLetter = detectCorrectOptionLetter(origQ.answer, origQ.options, origQ.correctAnswerText);
     const cleanA = cleanOptionText(origQ.options?.A || '');
     const cleanB = cleanOptionText(origQ.options?.B || '');
     const cleanC = cleanOptionText(origQ.options?.C || '');
     const cleanD = cleanOptionText(origQ.options?.D || '');
     const cleanOrigOptions = { A: cleanA, B: cleanB, C: cleanC, D: cleanD };
-    const origLetter = detectCorrectOptionLetter(origQ.answer, cleanOrigOptions, origQ.correctAnswerText);
     const correctText = cleanOrigOptions[origLetter] || cleanOptionText(origQ.correctAnswerText || '');
+    const origImg = origQ.optionImages?.[origLetter] || '';
 
     const placements = variants.map(v => {
       // Tìm vị trí của câu hỏi gốc origIdx trong mã đề này
@@ -1145,7 +1387,12 @@ export function buildMasterQuestionMapping(
         const newQ = v.test.multipleChoiceQuestions[mapping.newIndex];
         const ans = (newQ?.answer || mapping.newAnswerLetter) as 'A' | 'B' | 'C' | 'D';
         const optText = newQ ? cleanOptionText(newQ.options[ans] || '') : mapping.correctOptionText;
-        const isConsistent = optText.trim().toLowerCase() === correctText.trim().toLowerCase();
+        const newImg = newQ?.optionImages?.[ans] || '';
+        const textMatches =
+          optText.trim().toLowerCase() === correctText.trim().toLowerCase() ||
+          (normalizeMathText(correctText) !== '' && normalizeMathText(optText) === normalizeMathText(correctText));
+        const imgMatches = !origImg || newImg === origImg;
+        const isConsistent = Boolean(newQ) && textMatches && imgMatches;
         return {
           variantCode: v.variantCode,
           newIndex: mapping.newIndex,

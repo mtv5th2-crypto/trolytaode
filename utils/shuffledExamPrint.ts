@@ -1,5 +1,5 @@
 import { Test } from '../types';
-import { TeacherExamVariant, cleanOptionText } from './examShuffle';
+import { TeacherExamVariant, cleanOptionText, normalizeMathText } from './examShuffle';
 import {
   getExamOfficialMeta,
   computeExamSectionPoints,
@@ -420,11 +420,22 @@ export function printAnswerKeyMatrix(variants: TeacherExamVariant[], masterTitle
     const cleanExcerpt = origQText.length > 80 ? origQText.slice(0, 80) + '...' : origQText;
     const correctOptText = sampleMapping?.correctOptionText || '';
 
+    const cleanTarget = cleanOptionText(correctOptText).trim().toLowerCase();
+    const mathTarget = normalizeMathText(cleanTarget);
+    let isRowConsistent = Boolean(sampleMapping);
+
     const variantPlacements = variants.map(v => {
       const m = v.mcMappings.find(map => map.originalIndex === origIdx);
       if (m) {
+        const placedQ = v.test.multipleChoiceQuestions[m.newIndex];
+        const placedText = placedQ ? cleanOptionText(placedQ.options[m.newAnswerLetter] || '').trim().toLowerCase() : cleanOptionText(m.correctOptionText || '').trim().toLowerCase();
+        const textMatch = placedText === cleanTarget || (mathTarget !== '' && normalizeMathText(placedText) === mathTarget);
+        if (!placedQ || !textMatch) {
+          isRowConsistent = false;
+        }
         return `<td class="text-center"><span style="font-size:11px; color:#475569;">Câu ${m.newIndex + 1}:</span> <strong style="color:#1e40af; font-size:13px;">${escapeHtml(m.newAnswerLetter)}</strong></td>`;
       }
+      isRowConsistent = false;
       return `<td class="text-center">-</td>`;
     }).join('');
 
@@ -438,7 +449,7 @@ export function printAnswerKeyMatrix(variants: TeacherExamVariant[], masterTitle
           </div>
         </td>
         ${variantPlacements}
-        <td class="text-center" style="color:#047857; font-weight:bold; font-size:11px;">100% Khớp</td>
+        <td class="text-center" style="color:${isRowConsistent ? '#047857' : '#be123c'}; font-weight:bold; font-size:11px;">${isRowConsistent ? '100% Khớp' : 'Kiểm tra'}</td>
       </tr>
     `;
   }
@@ -465,9 +476,13 @@ export function printAnswerKeyMatrix(variants: TeacherExamVariant[], masterTitle
   const quickStripsHtml = variants.map(v => {
     const code = v.variantCode;
     const ansList = v.test.multipleChoiceQuestions.map((q, idx) => `<b>${idx + 1}</b>:${q.answer}`).join(' &nbsp; ');
+    const tfList = (v.test.trueFalseQuestions || [])
+      .map((q, idx) => `<b>Đ/S ${idx + 1}</b> (${(q.statements || []).map((s, sIdx) => `${String.fromCharCode(97 + sIdx)}:${s.answer ? 'Đ' : 'S'}`).join(' ')})`)
+      .join(' &nbsp; ');
     return `
       <div style="margin-bottom: 8px; padding: 6px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 11px;">
-        <strong style="color: #4338ca;">Mã đề ${escapeHtml(code)}:</strong> &nbsp; ${ansList}
+        <div><strong style="color: #4338ca;">Mã đề ${escapeHtml(code)}:</strong> &nbsp; ${ansList}</div>
+        ${tfList ? `<div style="margin-top: 3px; color: #0369a1;"><strong>Đúng/Sai:</strong> &nbsp; ${tfList}</div>` : ''}
       </div>
     `;
   }).join('');

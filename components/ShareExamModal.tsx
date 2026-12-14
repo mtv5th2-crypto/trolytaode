@@ -211,11 +211,11 @@ const ShareExamModal: React.FC<Props> = ({ exam, onClose, onOpenAsStudent, onOpe
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-2 text-[11px] text-slate-700">
                   <div className="flex items-center gap-1.5 bg-white/80 px-2.5 py-1.5 rounded-xl border border-indigo-100">
                     <span className="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
-                    <span><strong>Thứ tự câu hỏi:</strong> Tự động xáo trộn</span>
+                    <span><strong>Trắc nghiệm nhiều lựa chọn:</strong> Trộn câu hỏi & phương án (A, B, C, D)</span>
                   </div>
                   <div className="flex items-center gap-1.5 bg-white/80 px-2.5 py-1.5 rounded-xl border border-indigo-100">
                     <span className="w-1.5 h-1.5 rounded-full bg-purple-600"></span>
-                    <span><strong>Đáp án A, B, C, D:</strong> Đảo vị trí ngẫu nhiên</span>
+                    <span><strong>Trắc nghiệm Đúng/Sai:</strong> Trộn câu hỏi & các ý trả lời (a, b, c, d)</span>
                   </div>
                   <div className="flex items-center gap-1.5 bg-white/80 px-2.5 py-1.5 rounded-xl border border-indigo-100">
                     <span className="w-1.5 h-1.5 rounded-full bg-pink-600"></span>
@@ -231,7 +231,7 @@ const ShareExamModal: React.FC<Props> = ({ exam, onClose, onOpenAsStudent, onOpe
                   </div>
                   <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-900 border border-emerald-300 px-3 py-1.5 rounded-xl sm:col-span-2 font-medium">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span><strong>Cam kết nhất quán 100%:</strong> Dù thứ tự câu hỏi và phương án A, B, C, D bị đảo ngẫu nhiên giữa các học sinh, phương án đúng của từng câu hỏi luôn đồng nhất tuyệt đối về mặt nội dung!</span>
+                    <span><strong>Cam kết nhất quán 100%:</strong> Dù thứ tự câu hỏi và phương án trả lời (A, B, C, D và a, b, c, d) bị đảo ngẫu nhiên giữa các học sinh, đáp án đúng của từng câu hỏi luôn đồng nhất tuyệt đối về mặt nội dung!</span>
                   </div>
                 </div>
               </div>

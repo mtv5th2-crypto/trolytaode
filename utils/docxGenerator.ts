@@ -1,7 +1,7 @@
 
 import { Document, Packer, Paragraph, TextRun, ImageRun, AlignmentType, HeadingLevel, Table, TableRow, TableCell, WidthType, BorderStyle, PageOrientation, VerticalAlign, Header, Footer, PageNumber } from 'docx';
 import { Test } from '../types';
-import { cleanOptionText, TeacherExamVariant } from './examShuffle';
+import { cleanOptionText, normalizeMathText, TeacherExamVariant } from './examShuffle';
 import { generateExamMatrixAndSpecification, formatQuestionSpecLabel, ExamMatrixData } from './examMatrixData';
 import {
     getExamOfficialMeta,
@@ -1920,7 +1920,9 @@ export async function buildVariantDocxChildren(
     const children = await buildOfficialExamBodyWordBlocks(test, meta);
 
     // KÈM BẢNG ĐÁP ÁN MÃ ĐỀ NẾU CÓ YÊU CẦU (ngắt trang riêng phía sau)
-    if (includeAnswers && test.multipleChoiceQuestions && test.multipleChoiceQuestions.length > 0) {
+    const totalMC = test.multipleChoiceQuestions?.length || 0;
+    const totalTF = test.trueFalseQuestions?.length || 0;
+    if (includeAnswers && (totalMC > 0 || totalTF > 0)) {
         children.push(
             new Paragraph({
                 pageBreakBefore: true,
@@ -1932,49 +1934,92 @@ export async function buildVariantDocxChildren(
             })
         );
 
-        const totalMC = test.multipleChoiceQuestions.length;
-        const mcRows: TableRow[] = [
-            new TableRow({
-                children: [
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                ],
-            }),
-        ];
+        if (totalMC > 0) {
+            children.push(
+                new Paragraph({
+                    children: [new TextRun({ text: "PHẦN I: TRẮC NGHIỆM NHIỀU LỰA CHỌN", bold: true, size: 22 })],
+                    spacing: { after: 80 },
+                })
+            );
 
-        const rowsCount = Math.ceil(totalMC / 4);
-        for (let r = 0; r < rowsCount; r++) {
-            const cells: TableCell[] = [];
-            for (let c = 0; c < 4; c++) {
-                const qIdx = r + c * rowsCount;
-                if (qIdx < totalMC) {
-                    cells.push(
-                        new TableCell({
-                            children: [new Paragraph({ children: [new TextRun({ text: `${qIdx + 1}`, bold: true })], alignment: AlignmentType.CENTER })],
-                            width: { size: 10, type: WidthType.PERCENTAGE },
-                        }),
-                        new TableCell({
-                            children: [new Paragraph({ children: [new TextRun({ text: test.multipleChoiceQuestions[qIdx].answer, bold: true, color: "003399" })], alignment: AlignmentType.CENTER })],
-                            width: { size: 10, type: WidthType.PERCENTAGE },
-                        })
-                    );
-                } else {
-                    cells.push(
-                        new TableCell({ children: [], width: { size: 10, type: WidthType.PERCENTAGE } }),
-                        new TableCell({ children: [], width: { size: 10, type: WidthType.PERCENTAGE } })
-                    );
+            const mcRows: TableRow[] = [
+                new TableRow({
+                    children: [
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đ.Án", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                    ],
+                }),
+            ];
+
+            const rowsCount = Math.ceil(totalMC / 4);
+            for (let r = 0; r < rowsCount; r++) {
+                const cells: TableCell[] = [];
+                for (let c = 0; c < 4; c++) {
+                    const qIdx = r + c * rowsCount;
+                    if (qIdx < totalMC) {
+                        cells.push(
+                            new TableCell({
+                                children: [new Paragraph({ children: [new TextRun({ text: `${qIdx + 1}`, bold: true })], alignment: AlignmentType.CENTER })],
+                                width: { size: 10, type: WidthType.PERCENTAGE },
+                            }),
+                            new TableCell({
+                                children: [new Paragraph({ children: [new TextRun({ text: test.multipleChoiceQuestions[qIdx].answer, bold: true, color: "003399" })], alignment: AlignmentType.CENTER })],
+                                width: { size: 10, type: WidthType.PERCENTAGE },
+                            })
+                        );
+                    } else {
+                        cells.push(
+                            new TableCell({ children: [], width: { size: 10, type: WidthType.PERCENTAGE } }),
+                            new TableCell({ children: [], width: { size: 10, type: WidthType.PERCENTAGE } })
+                        );
+                    }
                 }
+                mcRows.push(new TableRow({ children: cells }));
             }
-            mcRows.push(new TableRow({ children: cells }));
+
+            children.push(new Table({ rows: mcRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
         }
 
-        children.push(new Table({ rows: mcRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
+        if (totalTF > 0) {
+            children.push(
+                new Paragraph({
+                    children: [new TextRun({ text: "PHẦN II: TRẮC NGHIỆM ĐÚNG / SAI", bold: true, size: 22 })],
+                    spacing: { before: 180, after: 80 },
+                })
+            );
+
+            const tfKeyRows: TableRow[] = [
+                new TableRow({
+                    children: [
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Câu", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 20, type: WidthType.PERCENTAGE } }),
+                        new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Đáp án các ý (a, b, c, d)", bold: true })], alignment: AlignmentType.CENTER })], width: { size: 80, type: WidthType.PERCENTAGE } }),
+                    ],
+                }),
+            ];
+
+            for (let t = 0; t < totalTF; t++) {
+                const q = test.trueFalseQuestions[t];
+                const ansStr = (q?.statements || [])
+                    .map((s, sIdx) => `${String.fromCharCode(97 + sIdx)}: ${s.answer ? 'Đúng' : 'Sai'}`)
+                    .join('   |   ');
+                tfKeyRows.push(
+                    new TableRow({
+                        children: [
+                            new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: `Câu ${t + 1}`, bold: true })], alignment: AlignmentType.CENTER })], width: { size: 20, type: WidthType.PERCENTAGE } }),
+                            new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: ansStr, bold: true, color: "003399" })], alignment: AlignmentType.CENTER })], width: { size: 80, type: WidthType.PERCENTAGE } }),
+                        ],
+                    })
+                );
+            }
+
+            children.push(new Table({ rows: tfKeyRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
+        }
     }
 
     return children;
@@ -2160,8 +2205,22 @@ export function buildMatrixDocxChildren(
                 }),
             ];
 
+            const cleanTarget = cleanOptionText(correctOptText).trim().toLowerCase();
+            const mathTarget = normalizeMathText(cleanTarget);
+            let isRowConsistent = Boolean(sampleMapping);
+
             variants.forEach(v => {
                 const m = v.mcMappings.find(map => map.originalIndex === origIdx);
+                if (!m) {
+                    isRowConsistent = false;
+                } else {
+                    const placedQ = v.test.multipleChoiceQuestions[m.newIndex];
+                    const placedText = placedQ ? cleanOptionText(placedQ.options[m.newAnswerLetter] || '').trim().toLowerCase() : cleanOptionText(m.correctOptionText || '').trim().toLowerCase();
+                    const textMatch = placedText === cleanTarget || (mathTarget !== '' && normalizeMathText(placedText) === mathTarget);
+                    if (!placedQ || !textMatch) {
+                        isRowConsistent = false;
+                    }
+                }
                 const cellText = m ? `Câu ${m.newIndex + 1}: ${m.newAnswerLetter}` : '-';
                 rowCells.push(
                     new TableCell({
@@ -2173,7 +2232,7 @@ export function buildMatrixDocxChildren(
 
             rowCells.push(
                 new TableCell({
-                    children: [new Paragraph({ children: [new TextRun({ text: "100% Khớp", bold: true, color: "006600", size: 18 })], alignment: AlignmentType.CENTER })],
+                    children: [new Paragraph({ children: [new TextRun({ text: isRowConsistent ? "100% Khớp" : "Kiểm tra", bold: true, color: isRowConsistent ? "006600" : "CC0000", size: 18 })], alignment: AlignmentType.CENTER })],
                     width: { size: 10, type: WidthType.PERCENTAGE },
                 })
             );

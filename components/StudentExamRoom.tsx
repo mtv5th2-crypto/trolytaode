@@ -152,14 +152,23 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
           let testData: any = data.test;
           let vCode = data.variantCode || (data as any).test?.variantCode;
 
-          // If session already had a saved shuffled test, reuse it directly to maintain exact order
+          const hasShuffledOrder = Boolean(
+            testData?.multipleChoiceQuestions?.[0]?.optionMap ||
+            testData?.trueFalseQuestions?.[0]?.statements?.[0]?.originalIndex !== undefined ||
+            testData?.essayQuestions?.[0]?.originalIndex !== undefined
+          );
           if (savedSessionData?.shuffledTest) {
             testData = savedSessionData.shuffledTest;
             vCode = savedSessionData.variantCode || vCode;
             data.test = testData;
-          } else if (!vCode || !testData?.multipleChoiceQuestions?.[0]?.optionMap) {
+          } else if (!vCode || !hasShuffledOrder) {
             // Local fallback guard: if test wasn't shuffled by server, shuffle it locally!
-            const localShuffled = createStudentShuffledTest(data.test, vCode);
+            const localShuffled = createStudentShuffledTest(data.test, vCode, {
+              shuffleQuestions: data.shuffleQuestions !== false,
+              shuffleOptions: data.shuffleOptions !== false,
+              shuffleTFQuestions: data.shuffleQuestions !== false,
+              shuffleTFStatements: data.shuffleOptions !== false,
+            });
             testData = localShuffled;
             vCode = localShuffled.variantCode;
             data.test = localShuffled as any;
@@ -611,6 +620,8 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
         const newShuffled = createStudentShuffledTest(exam.test, newVCode, {
           shuffleQuestions: exam.shuffleQuestions !== false,
           shuffleOptions: exam.shuffleOptions !== false,
+          shuffleTFQuestions: exam.shuffleQuestions !== false,
+          shuffleTFStatements: exam.shuffleOptions !== false,
         });
         setExam(prev => (prev ? { ...prev, test: newShuffled, variantCode: newVCode } : null));
       }
@@ -684,6 +695,8 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
             const newShuffled = createStudentShuffledTest(exam.test, newVCode, {
               shuffleQuestions: exam.shuffleQuestions !== false,
               shuffleOptions: exam.shuffleOptions !== false,
+              shuffleTFQuestions: exam.shuffleQuestions !== false,
+              shuffleTFStatements: exam.shuffleOptions !== false,
             });
             setExam(prev => (prev ? { ...prev, test: newShuffled, variantCode: newVCode } : null));
           }
@@ -714,12 +727,19 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
 
     // Nếu chưa từng nộp hoặc lần đầu tiên vào thi:
     // Đề thi đã được server chuẩn bị sẵn và hoán vị chuẩn xác, chỉ tạo mới nếu thiếu optionMap
-    if (exam?.test && (!exam.variantCode || !exam.test.multipleChoiceQuestions?.[0]?.optionMap)) {
+    const hasExamShuffledData = Boolean(
+      exam?.test?.multipleChoiceQuestions?.[0]?.optionMap ||
+      exam?.test?.trueFalseQuestions?.[0]?.statements?.[0]?.originalIndex !== undefined ||
+      exam?.test?.essayQuestions?.[0]?.originalIndex !== undefined
+    );
+    if (exam?.test && (!exam.variantCode || !hasExamShuffledData)) {
       const freshVCode = variantCode || generateVariantCode();
       setVariantCode(freshVCode);
       const newShuffled = createStudentShuffledTest(exam.test, freshVCode, {
         shuffleQuestions: exam.shuffleQuestions !== false,
         shuffleOptions: exam.shuffleOptions !== false,
+        shuffleTFQuestions: exam.shuffleQuestions !== false,
+        shuffleTFStatements: exam.shuffleOptions !== false,
       });
       setExam(prev => (prev ? { ...prev, test: newShuffled, variantCode: freshVCode } : null));
     }

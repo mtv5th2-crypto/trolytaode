@@ -7,7 +7,14 @@
  */
 
 import type { MultipleChoiceQuestion } from '../types.ts';
-import { cleanOptionText, detectCorrectOptionLetter, hasRelativeOptionReferences } from '../utils/examShuffle.ts';
+import {
+  cleanOptionText,
+  cleanTFStatementText,
+  detectCorrectOptionLetter,
+  groupAwareShuffleQuestions,
+  hasRelativeOptionReferences,
+  hasRelativeTFStatementReferences,
+} from '../utils/examShuffle.ts';
 
 export interface TextbookFileInfo {
   id: string;
@@ -1105,7 +1112,14 @@ export function checkOptionsLengthBalance(options: { A: string; B: string; C: st
  * - Sau khi xáo trộn, chữ cái đáp án đúng (answer) được cập nhật đồng nhất tuyệt đối với phương án đúng
  */
 export function randomizeQuestionOptions(q: MultipleChoiceQuestion): MultipleChoiceQuestion {
-  if (!q.options || !q.options.A || !q.options.B || !q.options.C || !q.options.D) {
+  if (!q.options) {
+    return q;
+  }
+
+  const origOptionImages = q.optionImages || {};
+  const hasAnyOptionImg = Boolean(origOptionImages.A || origOptionImages.B || origOptionImages.C || origOptionImages.D);
+  const hasAllTexts = Boolean(q.options.A && q.options.B && q.options.C && q.options.D);
+  if (!hasAllTexts && !hasAnyOptionImg) {
     return q;
   }
 
@@ -1114,10 +1128,10 @@ export function randomizeQuestionOptions(q: MultipleChoiceQuestion): MultipleCho
   const originalCorrectLetter = detectCorrectOptionLetter(q.answer, q.options, q.correctAnswerText);
 
   // 2. Làm sạch nội dung 4 phương án (loại bỏ các chữ cái nhầm lẫn như "A. ", "B. " và nhãn đánh dấu)
-  const cleanA = cleanOptionText(q.options.A);
-  const cleanB = cleanOptionText(q.options.B);
-  const cleanC = cleanOptionText(q.options.C);
-  const cleanD = cleanOptionText(q.options.D);
+  const cleanA = cleanOptionText(q.options.A || '');
+  const cleanB = cleanOptionText(q.options.B || '');
+  const cleanC = cleanOptionText(q.options.C || '');
+  const cleanD = cleanOptionText(q.options.D || '');
 
   const cleanOptions = {
     A: cleanA,
@@ -1127,9 +1141,9 @@ export function randomizeQuestionOptions(q: MultipleChoiceQuestion): MultipleCho
   };
 
   // Xác định chính xác văn bản nội dung của phương án đúng
-  const correctText = q.correctAnswerText 
-    ? cleanOptionText(q.correctAnswerText) 
-    : cleanOptions[originalCorrectLetter] || cleanOptionText(q.options[originalCorrectLetter] || '');
+  const correctText = cleanOptions[originalCorrectLetter]
+    || (q.correctAnswerText ? cleanOptionText(q.correctAnswerText) : '')
+    || cleanOptionText(q.options[originalCorrectLetter] || '');
 
   // 3. Kiểm tra xem câu hỏi có chứa phương án phụ thuộc vị trí không (ví dụ "Cả A và B đều đúng", "Tất cả các đáp án trên")
   if (hasRelativeOptionReferences(cleanOptions)) {
@@ -1137,18 +1151,19 @@ export function randomizeQuestionOptions(q: MultipleChoiceQuestion): MultipleCho
       ...q,
       question: sanitizeMultipleChoiceStem(q.question),
       options: cleanOptions,
+      optionImages: hasAnyOptionImg ? { ...origOptionImages } : q.optionImages,
       answer: originalCorrectLetter,
       correctAnswerText: correctText,
       explanation: q.explanation,
     };
   }
 
-  // 4. Chuẩn bị danh sách 4 phương án với cờ đánh dấu phương án đúng gốc
+  // 4. Chuẩn bị danh sách 4 phương án kèm hình ảnh (nếu có) và cờ đánh dấu phương án đúng gốc
   const items = [
-    { text: cleanA, isCorrect: originalCorrectLetter === 'A' },
-    { text: cleanB, isCorrect: originalCorrectLetter === 'B' },
-    { text: cleanC, isCorrect: originalCorrectLetter === 'C' },
-    { text: cleanD, isCorrect: originalCorrectLetter === 'D' },
+    { text: cleanA, image: origOptionImages.A, isCorrect: originalCorrectLetter === 'A' },
+    { text: cleanB, image: origOptionImages.B, isCorrect: originalCorrectLetter === 'B' },
+    { text: cleanC, image: origOptionImages.C, isCorrect: originalCorrectLetter === 'C' },
+    { text: cleanD, image: origOptionImages.D, isCorrect: originalCorrectLetter === 'D' },
   ];
 
   // 5. Thuật toán Fisher-Yates xáo trộn ngẫu nhiên hoàn toàn
@@ -1165,6 +1180,13 @@ export function randomizeQuestionOptions(q: MultipleChoiceQuestion): MultipleCho
     D: items[3].text,
   };
 
+  const newOptionImages: { A?: string; B?: string; C?: string; D?: string } = {
+    A: items[0].image,
+    B: items[1].image,
+    C: items[2].image,
+    D: items[3].image,
+  };
+
   // 6. Cập nhật chữ cái đáp án đúng mới theo đúng vị trí của phương án đúng sau khi tráo
   const correctIndex = items.findIndex(item => item.isCorrect);
   const resolvedCorrectIdx = correctIndex >= 0 ? correctIndex : 0;
@@ -1174,8 +1196,9 @@ export function randomizeQuestionOptions(q: MultipleChoiceQuestion): MultipleCho
     ...q,
     question: sanitizeMultipleChoiceStem(q.question),
     options: newOptions,
+    optionImages: hasAnyOptionImg ? newOptionImages : q.optionImages,
     answer: newAnswerLetter,
-    correctAnswerText: items[resolvedCorrectIdx].text,
+    correctAnswerText: items[resolvedCorrectIdx].text || correctText,
     explanation: q.explanation,
   };
 }
@@ -1274,26 +1297,43 @@ export function randomizeTestAnswers(mcQuestions: MultipleChoiceQuestion[]): Mul
 export function shuffleFullExamQuestionsAndOptions(testData: import('../types.ts').Test): import('../types.ts').Test {
   if (!testData) return testData;
 
-  // 1. Trộn câu hỏi trắc nghiệm
-  let newMC = [...(testData.multipleChoiceQuestions || [])];
-  // Xáo trộn thứ tự các câu hỏi
-  for (let i = newMC.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [newMC[i], newMC[j]] = [newMC[j], newMC[i]];
-  }
+  // 1. Trộn câu hỏi trắc nghiệm (bảo toàn nhóm bài đọc/điền khuyết nếu có)
+  const indexedMC = (testData.multipleChoiceQuestions || []).map((q, idx) => ({
+    originalIndex: typeof q.originalIndex === 'number' ? q.originalIndex : idx,
+    originalQuestion: q,
+  }));
+  const shuffledMC = groupAwareShuffleQuestions(indexedMC, Math.random, true);
   // Xáo trộn phương án cho từng câu
-  newMC = newMC.map(q => randomizeQuestionOptions(q));
+  const newMC = shuffledMC.map(item => randomizeQuestionOptions(item.originalQuestion));
 
-  // 2. Trộn câu hỏi Đúng/Sai
-  let newTF = [...(testData.trueFalseQuestions || [])];
+  // 2. Trộn câu hỏi Đúng/Sai và trộn các ý trả lời a, b, c, d (nếu không phụ thuộc vị trí)
+  const newTF = [...(testData.trueFalseQuestions || [])];
   for (let i = newTF.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [newTF[i], newTF[j]] = [newTF[j], newTF[i]];
   }
+  const shuffledTFWithStatements = newTF.map(q => {
+    const cleanedStatements = (q.statements || []).map(s => ({
+      ...s,
+      statement: cleanTFStatementText(s.statement),
+    }));
+    if (hasRelativeTFStatementReferences(cleanedStatements)) {
+      return { ...q, statements: cleanedStatements };
+    }
+    const shuffledStmts = [...cleanedStatements];
+    for (let i = shuffledStmts.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledStmts[i], shuffledStmts[j]] = [shuffledStmts[j], shuffledStmts[i]];
+    }
+    return {
+      ...q,
+      statements: shuffledStmts,
+    };
+  });
 
   return {
     ...testData,
     multipleChoiceQuestions: newMC,
-    trueFalseQuestions: newTF,
+    trueFalseQuestions: shuffledTFWithStatements,
   };
 }

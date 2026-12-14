@@ -3628,6 +3628,8 @@ YÊU CẦU BẮT BUỘC:
     const studentShuffledTest = createStudentShuffledTest(exam.test, requestedVariant, {
       shuffleQuestions: exam.shuffleQuestions !== false,
       shuffleOptions: exam.shuffleOptions !== false,
+      shuffleTFQuestions: exam.shuffleQuestions !== false,
+      shuffleTFStatements: exam.shuffleOptions !== false,
     });
 
     return res.json({
@@ -3745,7 +3747,12 @@ YÊU CẦU BẮT BUỘC:
 
       // Grade submission: Chấm điểm chuẩn xác theo đúng hoán vị câu hỏi & đáp án mà học sinh đã làm
       let gradedResult: GradedResult;
-      if (shuffledTest && shuffledTest.multipleChoiceQuestions && shuffledTest.multipleChoiceQuestions.length > 0) {
+      if (
+        shuffledTest &&
+        ((shuffledTest.multipleChoiceQuestions && shuffledTest.multipleChoiceQuestions.length > 0) ||
+          (shuffledTest.trueFalseQuestions && shuffledTest.trueFalseQuestions.length > 0) ||
+          (shuffledTest.essayQuestions && shuffledTest.essayQuestions.length > 0))
+      ) {
         gradedResult = gradeStudentShuffledSubmission(exam.test, shuffledTest, answers || { mc: {}, tf: {}, essay: {} });
       } else {
         gradedResult = gradeExam(exam.test, answers || { mc: {}, tf: {}, essay: {} });
