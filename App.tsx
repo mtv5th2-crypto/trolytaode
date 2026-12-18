@@ -6,6 +6,7 @@ import { generateTest, generateTnThptExam, TnThptGenerationOptions } from './ser
 import { generateDocx } from './utils/docxGenerator';
 import { examApi } from './services/examApi';
 import { authService } from './services/authService';
+import { subscribeLiveEvents, getLiveEventsConnected } from './services/liveEvents';
 import { idbSaveActiveDraft, idbLoadActiveDraft } from './services/examStorageDb';
 import Header, { CreationMode } from './components/Header';
 import TestGeneratorForm from './components/TestGeneratorForm';
@@ -28,7 +29,61 @@ import { BilingualStudio } from './components/BilingualStudio';
 import { StudentPracticeStudio } from './components/StudentPracticeStudio';
 import { Smartphone, Share2, FileText, Printer, PlusCircle, ArrowRight, Sparkles, UploadCloud, Shuffle, Save, CheckCircle2, BarChart3, GraduationCap, BookOpen, CalendarRange, ClipboardCheck, FolderKanban, FlaskConical, Languages, X } from 'lucide-react';
 
+function getInitialStudentUrlState(): { isStudentUrl: boolean; examId: string | null } {
+  if (typeof window === 'undefined') {
+    return { isStudentUrl: false, examId: null };
+  }
+  try {
+    const searchParams = new URLSearchParams(window.location.search);
+    let idFromUrl =
+      searchParams.get('id') ||
+      searchParams.get('exam') ||
+      searchParams.get('testId') ||
+      searchParams.get('code') ||
+      searchParams.get('pin') ||
+      searchParams.get('examId');
+    let modeFromUrl = searchParams.get('mode');
+
+    if ((!idFromUrl || !modeFromUrl) && window.location.hash) {
+      const hash = window.location.hash;
+      const qIdx = hash.indexOf('?');
+      if (qIdx !== -1) {
+        const hashParams = new URLSearchParams(hash.substring(qIdx + 1));
+        if (!idFromUrl) {
+          idFromUrl =
+            hashParams.get('id') ||
+            hashParams.get('exam') ||
+            hashParams.get('testId') ||
+            hashParams.get('code') ||
+            hashParams.get('pin') ||
+            hashParams.get('examId');
+        }
+        if (!modeFromUrl) {
+          modeFromUrl = hashParams.get('mode');
+        }
+      }
+      if (!idFromUrl) {
+        const match = hash.match(/(?:id|exam|code)[=\/:]([A-Za-z0-9_-]+)/i);
+        if (match && match[1]) {
+          idFromUrl = match[1];
+        }
+      }
+    }
+
+    const isStudentUrl = Boolean(
+      idFromUrl || modeFromUrl === 'exam' || window.location.hash.includes('mode=exam')
+    );
+    return {
+      isStudentUrl,
+      examId: idFromUrl ? idFromUrl.trim().toUpperCase() : null,
+    };
+  } catch (_) {
+    return { isStudentUrl: false, examId: null };
+  }
+}
+
 const App: React.FC = () => {
+  const initialStudentUrl = getInitialStudentUrlState();
   const [test, setTest] = useState<Test | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +105,10 @@ const App: React.FC = () => {
   }, []);
 
   // Online Exam & Dashboard states
-  const [currentView, setCurrentView] = useState<'generator' | 'admin' | 'student'>('generator');
-  const [studentExamId, setStudentExamId] = useState<string | null>(null);
+  const [currentView, setCurrentView] = useState<'generator' | 'admin' | 'student'>(
+    initialStudentUrl.isStudentUrl ? 'student' : 'generator'
+  );
+  const [studentExamId, setStudentExamId] = useState<string | null>(initialStudentUrl.examId);
   const [adminExamId, setAdminExamId] = useState<string | null>(null);
   const [adminInitialTab, setAdminInitialTab] = useState<'all_submissions' | 'by_exam' | 'classrooms' | 'export_gradebook'>('by_exam');
   const [publishedExamForShare, setPublishedExamForShare] = useState<PublishedExam | null>(null);
@@ -76,10 +133,14 @@ const App: React.FC = () => {
     setShowUserModal(true);
   };
 
+  const currentViewRef = useRef(currentView);
+  currentViewRef.current = currentView;
+  const lastWakeSyncRef = useRef<number>(0);
+
   useEffect(() => {
     const unsub = authService.subscribe((u) => {
       setCurrentUser(u);
-      if (authService.isStudent(u)) {
+      if (authService.isStudent(u) && currentViewRef.current !== 'student') {
         setCurrentView('generator');
       }
     });
@@ -88,10 +149,11 @@ const App: React.FC = () => {
 
   // Hydrate persistent state on startup, verify active session, and restore active working draft across PC & Mobile
   useEffect(() => {
-    let cancelled = false;
-    if (currentUser) {
-      authService.verifySession().catch(() => {});
+    if (currentView === 'student' || !currentUser || authService.isStudent(currentUser)) {
+      return;
     }
+    let cancelled = false;
+    authService.verifySession().catch(() => {});
 
     const hydrateWorkingExam = async () => {
       if (!currentUser) return;
@@ -140,7 +202,7 @@ const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentView]);
 
   // Cleanup auto-update debounce timer on unmount
   useEffect(() => {
@@ -151,86 +213,85 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Listen to live events, mobile wake/focus events, and gentle poll for cross-device sync (PC <-> Mobile)
+  // Listen to live events, throttled wake/online events, and gentle fallback poll for cross-device sync (PC <-> Mobile)
   useEffect(() => {
+    if (currentView === 'student' || !currentUser || authService.isStudent(currentUser)) {
+      return;
+    }
+
     const syncCrossDeviceData = () => {
-      examApi.getAllSubmissions().then(subs => {
+      examApi.getAllSubmissions(false, currentUser).then(subs => {
         setTotalSubmissionsCount(subs.length);
       }).catch(() => {});
-      if (currentUser) {
-        examApi.getPublishedExams(false, currentUser).then((serverExams) => {
-          if (!Array.isArray(serverExams) || serverExams.length === 0) return;
-          const currentActiveId = savedExamIdRef.current;
-          if (currentActiveId) {
-            const matched = serverExams.find(
-              (e) => (e.id || '').trim().toUpperCase() === currentActiveId.trim().toUpperCase()
-            );
-            if (matched && matched.test) {
-              setTest((curr) => curr || matched.test);
-            }
+      examApi.getPublishedExams(false, currentUser).then((serverExams) => {
+        if (!Array.isArray(serverExams) || serverExams.length === 0) return;
+        const currentActiveId = savedExamIdRef.current;
+        if (currentActiveId) {
+          const matched = serverExams.find(
+            (e) => (e.id || '').trim().toUpperCase() === currentActiveId.trim().toUpperCase()
+          );
+          if (matched && matched.test) {
+            setTest((curr) => curr || matched.test);
           }
-        }).catch(() => {});
-      }
+        }
+      }).catch(() => {});
     };
-    syncCrossDeviceData();
 
-    // 1. Server-Sent Events (SSE) for instant cross-device updates (PC <-> Mobile)
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource('/api/events');
-      eventSource.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (parsed.type === 'user:password_changed') {
-            authService.handleRemotePasswordChanged(
-              parsed.data?.userId,
-              parsed.data?.passwordLastChanged
-            );
-          } else if (parsed.type === 'submission:created' || parsed.type === 'submission_created') {
-            setTotalSubmissionsCount(prev => prev + 1);
-          } else if (
-            parsed.type === 'exam:created' ||
-            parsed.type === 'exam:updated' ||
-            parsed.type === 'exam:deleted' ||
-            parsed.type === 'exam:status_changed'
-          ) {
-            if (currentUser) {
-              examApi.getPublishedExams(false, currentUser).then((list) => {
-                if (parsed.type === 'exam:created' && parsed.data?.test) {
-                  setTest((curr) => {
-                    if (!curr) {
-                      setSavedExamId(parsed.data.id);
-                      savedExamIdRef.current = parsed.data.id;
-                      setAutoSaveStatus('saved');
-                      return parsed.data.test;
-                    }
-                    return curr;
-                  });
-                } else if (
-                  parsed.type === 'exam:updated' &&
-                  parsed.data?.id &&
-                  parsed.data?.test &&
-                  savedExamIdRef.current &&
-                  parsed.data.id.toUpperCase() === savedExamIdRef.current.toUpperCase()
-                ) {
-                  setTest(parsed.data.test);
-                } else if (Array.isArray(list) && list.length > 0 && !savedExamIdRef.current) {
-                  setTest((curr) => {
-                    if (!curr && list[0]?.test) {
-                      setSavedExamId(list[0].id);
-                      savedExamIdRef.current = list[0].id;
-                      setAutoSaveStatus('saved');
-                      return list[0].test;
-                    }
-                    return curr;
-                  });
+    // Only fetch submission count once on mount (hydrateWorkingExam already fetches published exams)
+    examApi.getAllSubmissions(false, currentUser).then(subs => {
+      setTotalSubmissionsCount(subs.length);
+    }).catch(() => {});
+
+    // 1. Pooled Server-Sent Events (SSE) for instant cross-device updates (PC <-> Mobile)
+    const unsubLive = subscribeLiveEvents((parsed) => {
+      try {
+        if (parsed.type === 'user:password_changed') {
+          authService.handleRemotePasswordChanged(
+            parsed.data?.userId,
+            parsed.data?.passwordLastChanged
+          );
+        } else if (parsed.type === 'submission:created' || parsed.type === 'submission_created') {
+          setTotalSubmissionsCount(prev => prev + 1);
+        } else if (
+          parsed.type === 'exam:created' ||
+          parsed.type === 'exam:updated' ||
+          parsed.type === 'exam:deleted' ||
+          parsed.type === 'exam:status_changed'
+        ) {
+          examApi.getPublishedExams(false, currentUser).then((list) => {
+            if (parsed.type === 'exam:created' && parsed.data?.test) {
+              setTest((curr) => {
+                if (!curr) {
+                  setSavedExamId(parsed.data.id);
+                  savedExamIdRef.current = parsed.data.id;
+                  setAutoSaveStatus('saved');
+                  return parsed.data.test;
                 }
-              }).catch(() => {});
+                return curr;
+              });
+            } else if (
+              parsed.type === 'exam:updated' &&
+              parsed.data?.id &&
+              parsed.data?.test &&
+              savedExamIdRef.current &&
+              parsed.data.id.toUpperCase() === savedExamIdRef.current.toUpperCase()
+            ) {
+              setTest(parsed.data.test);
+            } else if (Array.isArray(list) && list.length > 0 && !savedExamIdRef.current) {
+              setTest((curr) => {
+                if (!curr && list[0]?.test) {
+                  setSavedExamId(list[0].id);
+                  savedExamIdRef.current = list[0].id;
+                  setAutoSaveStatus('saved');
+                  return list[0].test;
+                }
+                return curr;
+              });
             }
-          }
-        } catch (_) {}
-      };
-    } catch (_) {}
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    });
 
     // 2. BroadcastChannel for instant same-browser cross-tab sync
     let bc: BroadcastChannel | null = null;
@@ -243,37 +304,40 @@ const App: React.FC = () => {
       };
     } catch (_) {}
 
-    // 3. Mobile wake / tab focus / network reconnect listeners
+    // 3. Throttled mobile wake / online listeners (min 25s cooldown to avoid tab-switch bursts)
     const handleVisibilityOrWake = () => {
-      if (document.visibilityState === 'visible') {
-        if (authService.getCurrentUser()) {
-          authService.verifySession().catch(() => {});
-        }
-        syncCrossDeviceData();
+      if (document.visibilityState !== 'visible') return;
+      if (currentViewRef.current === 'admin') return;
+      const now = Date.now();
+      if (now - lastWakeSyncRef.current < 25000) return;
+      lastWakeSyncRef.current = now;
+      if (authService.getCurrentUser()) {
+        authService.verifySession().catch(() => {});
       }
+      syncCrossDeviceData();
     };
     document.addEventListener('visibilitychange', handleVisibilityOrWake);
-    window.addEventListener('pageshow', handleVisibilityOrWake);
-    window.addEventListener('focus', handleVisibilityOrWake);
     window.addEventListener('online', handleVisibilityOrWake);
 
-    // 4. Gentle background check (every 20 seconds when tab is active)
+    // 4. Gentle fallback poll (60s, skipped when AdminDashboard is active or SSE is connected)
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (
+        document.visibilityState === 'visible' &&
+        currentViewRef.current !== 'admin' &&
+        !getLiveEventsConnected()
+      ) {
         syncCrossDeviceData();
       }
-    }, 20000);
+    }, 60000);
 
     return () => {
       clearInterval(interval);
-      if (eventSource) eventSource.close();
+      unsubLive();
       if (bc) bc.close();
       document.removeEventListener('visibilitychange', handleVisibilityOrWake);
-      window.removeEventListener('pageshow', handleVisibilityOrWake);
-      window.removeEventListener('focus', handleVisibilityOrWake);
       window.removeEventListener('online', handleVisibilityOrWake);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentView]);
 
   // Check URL parameters for direct student exam link (?mode=exam&id=... or ?id=... or ?exam=...)
   useEffect(() => {
@@ -419,9 +483,9 @@ const App: React.FC = () => {
       }
       setTest(generatedTest);
       autoSaveNewTest(generatedTest);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setError('Đã có lỗi xảy ra khi tạo đề. Vui lòng thử lại.');
+      setError(err?.message || 'Đã có lỗi xảy ra khi tạo đề. Vui lòng thử lại.');
     } finally {
       setIsLoading(false);
     }

@@ -35,16 +35,29 @@ async function postJsonWithRetry<T>(
             const parsedErr = JSON.parse(trimmed);
             serverError = parsedErr?.error || parsedErr?.message || '';
           } catch {
-            // ignore non-JSON error body
+            if (/rate exceeded/i.test(trimmed)) {
+              serverError = 'Hệ thống đang bận do có nhiều lượt truy cập cùng lúc (Rate exceeded). Vui lòng đợi 5-10 giây rồi thử lại.';
+            }
           }
         }
 
+        const isRateLimit = res.status === 429 || /rate exceeded/i.test(trimmed);
         const isRetryableStatus = [408, 429, 500, 502, 503, 504, 520, 522, 524].includes(
           res.status
         );
         if ((isRetryableStatus || looksLikeHtml) && attempt < maxRetries) {
-          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+          const retryAfterSec = Number(res.headers.get('retry-after'));
+          const waitMs = isRateLimit
+            ? Math.min(8000, Math.max(!Number.isNaN(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : 0, 2500 * (attempt + 1)))
+            : 1200 * (attempt + 1);
+          await new Promise((r) => setTimeout(r, waitMs));
           continue;
+        }
+
+        if (isRateLimit) {
+          throw new Error(
+            serverError || 'Hệ thống đang bận do có nhiều lượt truy cập cùng lúc (Rate exceeded). Vui lòng đợi 5-10 giây rồi thử lại.'
+          );
         }
 
         throw new Error(

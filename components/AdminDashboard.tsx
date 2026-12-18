@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { PublishedExam, ExamSubmission, User } from '../types';
 import { examApi, getLocalSubmissions, saveLocalSubmissions } from '../services/examApi';
+import { subscribeLiveEvents, getLiveEventsConnected } from '../services/liveEvents';
 import ShareExamModal from './ShareExamModal';
 import { 
   Users, 
@@ -212,39 +213,38 @@ const AdminDashboard: React.FC<Props> = ({
         // Refresh currently active selected exam
         const currentActive = selectedExamRef.current;
         if (currentActive) {
+          const activeIdUpper = currentActive.id.trim().toUpperCase();
+          const subsFromAll = allSubs.filter(
+            s => (s.examId || '').trim().toUpperCase() === activeIdUpper
+          );
           try {
-            const freshSubs = await examApi.getExamSubmissions(currentActive.id);
+            const freshSubs = silent ? [] : await examApi.getExamSubmissions(currentActive.id);
             setSubmissions(prev => {
               const map = new Map<string, ExamSubmission>();
-              // Include existing items in prev to avoid losing newly prepended submissions
               for (const s of prev) if (s?.id) map.set(s.id, s);
-              for (const s of allSubs.filter(s => (s.examId || '').trim().toUpperCase() === currentActive.id.trim().toUpperCase())) {
-                if (s?.id) map.set(s.id, s);
-              }
-              for (const s of freshSubs) {
-                if (s?.id) map.set(s.id, s);
-              }
+              for (const s of subsFromAll) if (s?.id) map.set(s.id, s);
+              for (const s of freshSubs) if (s?.id) map.set(s.id, s);
               return Array.from(map.values()).sort(
                 (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
               );
             });
 
-            // Also keep allSubmissions in sync
-            setAllSubmissions(prev => {
-              const fullMap = new Map<string, ExamSubmission>();
-              for (const s of prev) if (s?.id) fullMap.set(s.id, s);
-              for (const s of allSubs) if (s?.id) fullMap.set(s.id, s);
-              for (const s of freshSubs) if (s?.id) fullMap.set(s.id, s);
-              return Array.from(fullMap.values()).sort(
-                (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
-              );
-            });
+            if (freshSubs.length > 0) {
+              setAllSubmissions(prev => {
+                const fullMap = new Map<string, ExamSubmission>();
+                for (const s of prev) if (s?.id) fullMap.set(s.id, s);
+                for (const s of allSubs) if (s?.id) fullMap.set(s.id, s);
+                for (const s of freshSubs) if (s?.id) fullMap.set(s.id, s);
+                return Array.from(fullMap.values()).sort(
+                  (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+                );
+              });
+            }
           } catch (_) {
-            const subs = allSubs.filter(s => (s.examId || '').trim().toUpperCase() === currentActive.id.trim().toUpperCase());
             setSubmissions(prev => {
               const map = new Map<string, ExamSubmission>();
               for (const s of prev) if (s?.id) map.set(s.id, s);
-              for (const s of subs) if (s?.id) map.set(s.id, s);
+              for (const s of subsFromAll) if (s?.id) map.set(s.id, s);
               return Array.from(map.values()).sort(
                 (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
               );
@@ -365,18 +365,10 @@ const AdminDashboard: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    fetchData();
-
-    // 1. Server-Sent Events (SSE) for instant sub-second push updates
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource('/api/events');
-      eventSource.onopen = () => {
-        setIsSseConnected(true);
-      };
-      eventSource.onmessage = (event) => {
+    // 1. Pooled Server-Sent Events (SSE) for instant sub-second push updates
+    const unsubLive = subscribeLiveEvents(
+      (parsed) => {
         try {
-          const parsed = JSON.parse(event.data);
           if (parsed.type === 'submission:created' && parsed.data) {
             handleIncomingSubmission(parsed.data);
           } else if (parsed.type === 'submission:updated' && parsed.data) {
@@ -394,11 +386,9 @@ const AdminDashboard: React.FC<Props> = ({
             setPreviewingOriginalExam(prev => (prev?.id || '').toUpperCase() === (updated.id || '').toUpperCase() ? { ...prev, ...updated } : prev);
           }
         } catch (_) {}
-      };
-      eventSource.onerror = () => {
-        setIsSseConnected(false);
-      };
-    } catch (_) {}
+      },
+      setIsSseConnected
+    );
 
     // 2. BroadcastChannel for instant same-browser cross-tab sync
     let bc: BroadcastChannel | null = null;
@@ -421,15 +411,15 @@ const AdminDashboard: React.FC<Props> = ({
       };
     } catch (_) {}
 
-    // 3. Fallback auto-refresh interval (every 15s when active tab) to guarantee resilience without spamming server
+    // 3. Fallback auto-refresh interval (skipped while SSE is live, runs every 45s otherwise)
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !getLiveEventsConnected()) {
         fetchData(true);
       }
-    }, 15000);
+    }, 45000);
 
     return () => {
-      if (eventSource) eventSource.close();
+      unsubLive();
       if (bc) bc.close();
       clearInterval(interval);
     };

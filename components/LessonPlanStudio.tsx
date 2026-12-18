@@ -23,6 +23,7 @@ import {
 import { CURRICULUM_DATA } from '../constants';
 import { LessonPlan5512, LessonPlanGenerationOptions, User } from '../types';
 import { generateLessonPlan5512 } from '../services/geminiService';
+import { subscribeLiveEvents } from '../services/liveEvents';
 import { generateLessonPlan5512Docx } from '../utils/lessonPlanDocxGenerator';
 import {
   findAppendix6CyberSecurityForLesson,
@@ -625,39 +626,33 @@ export const LessonPlanStudio: React.FC<Props> = ({
   useEffect(() => {
     syncLessonPlansWithServer(true);
 
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/events');
-      es.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (
-            parsed.type === 'lesson_plan:created' ||
-            parsed.type === 'lesson_plan:updated' ||
-            parsed.type === 'lesson_plan:deleted'
-          ) {
-            syncLessonPlansWithServer(parsed.type === 'lesson_plan:created');
-          }
-        } catch (_) {}
-      };
-    } catch (_) {}
+    const unsubLive = subscribeLiveEvents((parsed) => {
+      try {
+        if (
+          parsed.type === 'lesson_plan:created' ||
+          parsed.type === 'lesson_plan:updated' ||
+          parsed.type === 'lesson_plan:deleted'
+        ) {
+          syncLessonPlansWithServer(parsed.type === 'lesson_plan:created');
+        }
+      } catch (_) {}
+    });
 
+    let lastWakeAt = 0;
     const handleWakeSync = () => {
-      if (document.visibilityState === 'visible') {
-        syncLessonPlansWithServer(false);
-      }
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastWakeAt < 30000) return;
+      lastWakeAt = now;
+      syncLessonPlansWithServer(false);
     };
 
     document.addEventListener('visibilitychange', handleWakeSync);
-    window.addEventListener('pageshow', handleWakeSync);
-    window.addEventListener('focus', handleWakeSync);
     window.addEventListener('online', handleWakeSync);
 
     return () => {
-      if (es) es.close();
+      unsubLive();
       document.removeEventListener('visibilitychange', handleWakeSync);
-      window.removeEventListener('pageshow', handleWakeSync);
-      window.removeEventListener('focus', handleWakeSync);
       window.removeEventListener('online', handleWakeSync);
     };
   }, []);

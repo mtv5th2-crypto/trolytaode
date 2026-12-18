@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PublishedExam, ExamSubmission, StudentAnswers } from '../types';
 import { examApi } from '../services/examApi';
+import { subscribeLiveEvents, getLiveEventsConnected } from '../services/liveEvents';
 import { createStudentShuffledTest, generateVariantCode, cleanOptionText } from '../utils/examShuffle';
 import { printStudentTranscriptWindow } from '../utils/transcriptPrint';
 import { QuestionImageViewer } from './QuestionImageViewer';
@@ -256,6 +257,52 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
       })
       .catch((err: any) => {
         if (isMounted) {
+          // If student reloaded mid-exam during a 429 rate-limit spike, restore seamlessly from savedSessionData
+          if (savedSessionData?.hasStarted && !savedSessionData?.completed && savedSessionData?.shuffledTest) {
+            const meta = savedSessionData.examMeta || {};
+            const restoredId = (meta.id || activeExamId || 'LATEST').trim().toUpperCase();
+            const restoredExam: PublishedExam = {
+              id: restoredId,
+              title: meta.title || savedSessionData.shuffledTest?.title || 'ĐỀ KIỂM TRA',
+              duration: Number(meta.duration) || Number(savedSessionData.shuffledTest?.duration) || 45,
+              createdAt: meta.createdAt || new Date().toISOString(),
+              status: 'active',
+              allowReview: meta.allowReview !== false,
+              variantCode: savedSessionData.variantCode || savedSessionData.shuffledTest?.variantCode || '101',
+              shuffleQuestions: meta.shuffleQuestions !== false,
+              shuffleOptions: meta.shuffleOptions !== false,
+              preventScreenExit: meta.preventScreenExit !== false,
+              maxScreenExitsAllowed: typeof meta.maxScreenExitsAllowed === 'number' ? meta.maxScreenExitsAllowed : 3,
+              test: savedSessionData.shuffledTest,
+            };
+            setExam(restoredExam);
+            setActiveExamId(restoredExam.id);
+            setVariantCode(restoredExam.variantCode || '101');
+            if (savedSessionData.studentName) setStudentName(savedSessionData.studentName);
+            if (savedSessionData.studentClass) setStudentClass(savedSessionData.studentClass);
+            if (savedSessionData.studentIdCode) setStudentIdCode(savedSessionData.studentIdCode);
+            if (savedSessionData.answers) {
+              setAnswers(savedSessionData.answers);
+              answersRef.current = savedSessionData.answers;
+            }
+            if (typeof savedSessionData.timeSpentSeconds === 'number') {
+              setTimeSpentSeconds(savedSessionData.timeSpentSeconds);
+              setSecondsRemaining(Math.max(0, restoredExam.duration * 60 - savedSessionData.timeSpentSeconds));
+            } else {
+              setSecondsRemaining(restoredExam.duration * 60);
+            }
+            if (typeof savedSessionData.screenExitCount === 'number') {
+              setScreenExitCount(savedSessionData.screenExitCount);
+            }
+            if (Array.isArray(savedSessionData.violationLogs)) {
+              setViolationLogs(savedSessionData.violationLogs);
+            }
+            setHasStarted(true);
+            setError(null);
+            setLoading(false);
+            return;
+          }
+
           setError(err.message || 'Không thể tải đề kiểm tra.');
           if (err.isClosed || err.status === 403 || err.message?.includes('TẮT NỘP BÀI') || err.message?.includes('đóng nộp bài')) {
             setIsExamClosed(true);
@@ -273,39 +320,34 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
     };
   }, [activeExamId]);
 
-  // Real-time listener for teacher status changes (Tắt nộp bài / Mở nhận bài)
+  // Real-time listener for teacher status changes (Tắt nộp bài / Mở nhận bài) via pooled SSE
   useEffect(() => {
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource('/api/events');
-      eventSource.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (parsed.type === 'exam:status_changed' && parsed.data) {
-            const updated = parsed.data;
-            const targetId = (exam?.id || activeExamId || '').trim().toUpperCase();
-            if ((updated.id || '').trim().toUpperCase() === targetId) {
-              if (updated.status === 'closed') {
-                if (hasStarted && !submissionResult && !autoSubmittedRef.current) {
-                  autoSubmittedRef.current = true;
-                  alert('🛑 THÔNG BÁO TỪ GIÁO VIÊN:\n\nGiáo viên đã TẮT NỘP BÀI cho đề thi này. Hệ thống sẽ tự động nộp bài làm hiện tại của em cùng số câu đã chọn để tính điểm!');
-                  triggerTimeoutAutoSubmit();
-                } else {
-                  setIsExamClosed(true);
-                  if (updated.title) setClosedExamTitle(updated.title);
-                }
-              } else if (updated.status === 'active') {
-                setIsExamClosed(false);
-                setError(null);
+    const unsubLive = subscribeLiveEvents((parsed) => {
+      try {
+        if (parsed.type === 'exam:status_changed' && parsed.data) {
+          const updated = parsed.data;
+          const targetId = (exam?.id || activeExamId || '').trim().toUpperCase();
+          if ((updated.id || '').trim().toUpperCase() === targetId) {
+            if (updated.status === 'closed') {
+              if (hasStarted && !submissionResult && !autoSubmittedRef.current) {
+                autoSubmittedRef.current = true;
+                alert('🛑 THÔNG BÁO TỪ GIÁO VIÊN:\n\nGiáo viên đã TẮT NỘP BÀI cho đề thi này. Hệ thống sẽ tự động nộp bài làm hiện tại của em cùng số câu đã chọn để tính điểm!');
+                triggerTimeoutAutoSubmit();
+              } else {
+                setIsExamClosed(true);
+                if (updated.title) setClosedExamTitle(updated.title);
               }
+            } else if (updated.status === 'active') {
+              setIsExamClosed(false);
+              setError(null);
             }
           }
-        } catch (_) {}
-      };
-    } catch (_) {}
+        }
+      } catch (_) {}
+    });
 
     return () => {
-      if (eventSource) eventSource.close();
+      unsubLive();
     };
   }, [hasStarted, submissionResult, activeExamId, exam?.id]);
 
@@ -366,25 +408,20 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
       fetchExamSubmissions(currentExamId);
     }
 
-    // 1. Server-Sent Events (SSE) for instant cross-device updates without polling storms
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource('/api/events');
-      eventSource.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          const incoming = (parsed.type === 'submission:created' || parsed.type === 'submission_created') 
-            ? (parsed.data || parsed.submission) 
-            : null;
-          if (incoming && (incoming.examId || '').trim().toUpperCase() === currentExamId) {
-            setExamSubmissions(prev => {
-              const withoutNew = prev.filter(s => s.id !== incoming.id);
-              return [incoming, ...withoutNew];
-            });
-          }
-        } catch (_) {}
-      };
-    } catch (_) {}
+    // 1. Pooled Server-Sent Events (SSE) for instant cross-device updates without polling storms
+    const unsubLive = subscribeLiveEvents((parsed) => {
+      try {
+        const incoming = (parsed.type === 'submission:created' || parsed.type === 'submission_created')
+          ? (parsed.data || parsed.submission)
+          : null;
+        if (incoming && (incoming.examId || '').trim().toUpperCase() === currentExamId) {
+          setExamSubmissions(prev => {
+            const withoutNew = prev.filter(s => s.id !== incoming.id);
+            return [incoming, ...withoutNew];
+          });
+        }
+      } catch (_) {}
+    });
 
     // 2. BroadcastChannel for cross-tab sync on same browser
     let bc: BroadcastChannel | null = null;
@@ -403,15 +440,15 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
       };
     } catch (_) {}
 
-    // 3. Gentle background fallback poll (every 18 seconds only when page is visible)
+    // 3. Gentle background fallback poll (every 45s only when page is visible and SSE is disconnected)
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && currentExamId) {
+      if (document.visibilityState === 'visible' && currentExamId && !getLiveEventsConnected()) {
         fetchExamSubmissions(currentExamId);
       }
-    }, 18000);
+    }, 45000);
 
     return () => {
-      if (eventSource) eventSource.close();
+      unsubLive();
       if (bc) bc.close();
       clearInterval(interval);
     };
@@ -798,6 +835,17 @@ const StudentExamRoom: React.FC<Props> = ({ examId, onSelectExamId, onExit }) =>
         JSON.stringify({
           variantCode: variantCode || exam.variantCode || '101',
           shuffledTest: exam.test,
+          examMeta: {
+            id: exam.id,
+            title: exam.title,
+            duration: exam.duration,
+            createdAt: exam.createdAt,
+            allowReview: exam.allowReview,
+            shuffleQuestions: exam.shuffleQuestions,
+            shuffleOptions: exam.shuffleOptions,
+            preventScreenExit: exam.preventScreenExit,
+            maxScreenExitsAllowed: exam.maxScreenExitsAllowed,
+          },
           studentName,
           studentClass,
           studentIdCode,

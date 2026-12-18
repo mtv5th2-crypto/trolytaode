@@ -73,6 +73,7 @@ class AuthService {
   private listeners: ((user: User | null) => void)[] = [];
   private cloudListeners: ((status: CloudSyncStatus) => void)[] = [];
   private verifyingSession = false;
+  private lastVerifiedAt = 0;
   private passwordChangeInProgress = false;
   private lastSelfPasswordChangedAt: string | null = null;
   private explicitLogout = false;
@@ -526,11 +527,15 @@ class AuthService {
    * Verifies the active session against the server. If the account's password
    * was changed on another device, immediately logs out this device with a clear notice.
    */
-  public async verifySession(): Promise<User | null> {
+  public async verifySession(force = false): Promise<User | null> {
     if (!this.authToken || !this.currentUser || this.verifyingSession || this.passwordChangeInProgress) {
       return this.currentUser;
     }
+    if (!force && Date.now() - this.lastVerifiedAt < 15000) {
+      return this.currentUser;
+    }
     this.verifyingSession = true;
+    this.lastVerifiedAt = Date.now();
     try {
       const res = await fetch(`/api/auth/me?_t=${Date.now()}`, {
         cache: 'no-store',
@@ -594,7 +599,7 @@ class AuthService {
     ) {
       return;
     }
-    this.verifySession().catch(() => {});
+    this.verifySession(true).catch(() => {});
   }
 
   public forceLogoutWithNotice(notice: string): void {

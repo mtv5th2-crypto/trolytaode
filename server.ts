@@ -3259,7 +3259,7 @@ YÊU CẦU BẮT BUỘC:
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
-    res.write(`data: ${JSON.stringify({ type: 'connected', time: Date.now() })}\n\n`);
+    res.write(`retry: 15000\n\ndata: ${JSON.stringify({ type: 'connected', time: Date.now() })}\n\n`);
     sseClients.add(res);
 
     const keepAlive = setInterval(() => {
@@ -3269,7 +3269,7 @@ YÊU CẦU BẮT BUỘC:
         clearInterval(keepAlive);
         sseClients.delete(res);
       }
-    }, 15000);
+    }, 25000);
 
     req.on('close', () => {
       clearInterval(keepAlive);
@@ -3602,6 +3602,7 @@ YÊU CẦU BẮT BUỘC:
   // 4. Get exam for student taking the test (ANTI-CHEAT: Randomly shuffles question order & options per student)
   // Also supports /api/exams/latest/student
   app.get(['/api/exams/latest/student', '/api/exams/:id/student'], (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const rawParam = req.params.id;
     const cleanId = (Array.isArray(rawParam) ? rawParam[0] : String(rawParam || '')).trim().toUpperCase();
     const exam = findExamForStudent(cleanId);

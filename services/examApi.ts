@@ -19,11 +19,45 @@ export function getAuthHeaders(userOverride?: User | null): Record<string, strin
   return headers;
 }
 
+// Global circuit breaker & short-TTL cache to prevent HTTP 429 "Rate exceeded." storms
+let rateLimitedUntil = 0;
+
+function isRateLimited(): boolean {
+  return Date.now() < rateLimitedUntil;
+}
+
+function markRateLimited(retryAfterHeader?: string | null, minMs = 15000): void {
+  let cooldownMs = minMs;
+  if (retryAfterHeader) {
+    const secs = Number(retryAfterHeader);
+    if (!Number.isNaN(secs) && secs > 0) {
+      cooldownMs = Math.min(60000, Math.max(minMs, secs * 1000));
+    }
+  }
+  rateLimitedUntil = Math.max(rateLimitedUntil, Date.now() + cooldownMs);
+}
+
+interface FetchRetryOptions {
+  background?: boolean;
+}
+
 /**
- * Resilient fetch wrapper with automatic retry for Rate Limit (HTTP 429),
- * 503 Service Unavailable, and temporary network disruptions.
+ * Resilient fetch wrapper with automatic retry for temporary errors,
+ * plus strict circuit-breaking on HTTP 429 ("Rate exceeded.") to avoid proxy amplification.
  */
-async function fetchWithRetry(url: string, options: RequestInit = {}, maxRetries = 3): Promise<Response> {
+async function fetchWithRetry(
+  url: string,
+  options: RequestInit = {},
+  maxRetries = 1,
+  meta: FetchRetryOptions = {}
+): Promise<Response> {
+  if (meta.background && isRateLimited()) {
+    const err: any = new Error('Hệ thống đang tạm giãn tần suất đồng bộ để tránh quá tải.');
+    err.status = 429;
+    err.isRateLimit = true;
+    throw err;
+  }
+
   let attempt = 0;
   while (attempt <= maxRetries) {
     try {
@@ -31,22 +65,29 @@ async function fetchWithRetry(url: string, options: RequestInit = {}, maxRetries
 
       // Handle HTTP 429 (Rate Exceeded / Too Many Requests) or 503
       if (res.status === 429 || res.status === 503) {
-        if (attempt < maxRetries) {
-          // Exponential backoff with jitter: ~600ms, ~1300ms, ~2700ms
-          const backoff = Math.min(3000, Math.pow(2, attempt) * 600 + Math.random() * 400);
-          console.warn(`[Network] Hit ${res.status} Rate Limit on ${url}. Retrying attempt ${attempt + 1}/${maxRetries} after ${Math.round(backoff)}ms...`);
+        const retryAfter = res.headers.get('retry-after');
+        markRateLimited(retryAfter, res.status === 429 ? 15000 : 8000);
+
+        if (!meta.background && attempt < maxRetries) {
+          const parsedRetry = retryAfter ? Number(retryAfter) * 1000 : 0;
+          const backoff = Math.min(
+            6000,
+            Math.max(parsedRetry || 0, 2200 * (attempt + 1) + Math.random() * 600)
+          );
+          console.warn(
+            `[Network] Hit ${res.status} Rate Limit on ${url}. Waiting ${Math.round(backoff)}ms (attempt ${attempt + 1}/${maxRetries})...`
+          );
           await new Promise(r => setTimeout(r, backoff));
           attempt++;
           continue;
-        } else {
-          // Final retry also hit 429
-          const customErr: any = new Error(
-            'Hệ thống đang quá tải tạm thời (Rate Exceeded / nhiều học sinh cùng truy cập). Vui lòng đợi vài giây và bấm "Thử lại" hoặc nhập mã đề thi trực tiếp.'
-          );
-          customErr.status = 429;
-          customErr.isRateLimit = true;
-          throw customErr;
         }
+
+        const customErr: any = new Error(
+          'Hệ thống đang quá tải tạm thời (Rate exceeded - nhiều lượt truy cập cùng lúc). Vui lòng đợi 5-10 giây và thử lại.'
+        );
+        customErr.status = 429;
+        customErr.isRateLimit = true;
+        throw customErr;
       }
 
       return res;
@@ -54,8 +95,8 @@ async function fetchWithRetry(url: string, options: RequestInit = {}, maxRetries
       if (err?.isRateLimit) {
         throw err;
       }
-      if (attempt < maxRetries) {
-        const backoff = Math.min(2500, Math.pow(2, attempt) * 500 + Math.random() * 300);
+      if (!meta.background && attempt < maxRetries) {
+        const backoff = Math.min(3000, Math.pow(2, attempt) * 600 + Math.random() * 400);
         await new Promise(r => setTimeout(r, backoff));
         attempt++;
       } else {
@@ -66,8 +107,19 @@ async function fetchWithRetry(url: string, options: RequestInit = {}, maxRetries
   throw new Error('Không thể kết nối đến máy chủ.');
 }
 
-// In-flight promise cache to avoid duplicate simultaneous calls for same exam
+// In-flight promise cache & short-TTL response cache to deduplicate polling/mount calls
 const inFlightRequests = new Map<string, Promise<any>>();
+const responseCache = new Map<string, { expiresAt: number; data: any }>();
+const syncedMissingExamIds = new Set<string>();
+const syncedMissingSubmissionIds = new Set<string>();
+
+function invalidateExamCaches(prefixes = ['exams:', 'submissions:', 'exam_submissions:']) {
+  for (const key of Array.from(responseCache.keys())) {
+    if (prefixes.some(p => key.startsWith(p))) {
+      responseCache.delete(key);
+    }
+  }
+}
 
 export const isMockSubmission = (s: ExamSubmission) => {
   if (!s || !s.studentName) return false;
@@ -411,15 +463,31 @@ export function saveLocalSubmissions(subs: ExamSubmission[]): void {
 
 export const examApi = {
   async getServerInfo(): Promise<{ host: string; publicHost: string; publicBaseUrl: string }> {
-    try {
-      const res = await fetchWithRetry('/api/server-info', {}, 1);
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch (e) {
-      console.warn('Failed to fetch server info', e);
+    const cacheKey = 'server_info';
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
     }
-    return { host: '', publicHost: '', publicBaseUrl: '' };
+    if (inFlightRequests.has(cacheKey)) {
+      return inFlightRequests.get(cacheKey)!;
+    }
+    const p = (async () => {
+      try {
+        const res = await fetchWithRetry('/api/server-info', {}, 0, { background: true });
+        if (res.ok) {
+          const data = await res.json();
+          responseCache.set(cacheKey, { expiresAt: Date.now() + 300000, data });
+          return data;
+        }
+      } catch (e) {
+        console.warn('Failed to fetch server info', e);
+      } finally {
+        inFlightRequests.delete(cacheKey);
+      }
+      return { host: '', publicHost: '', publicBaseUrl: '' };
+    })();
+    inFlightRequests.set(cacheKey, p);
+    return p;
   },
 
   async publishExam(
@@ -522,9 +590,10 @@ export const examApi = {
       saveLocalExams(local);
     } catch (_) {}
 
+    invalidateExamCaches(['exams:']);
     broadcastExamEvent('exam:created', published);
 
-    if (needsBackgroundSync) {
+    if (needsBackgroundSync && !isRateLimited()) {
       fetch('/api/exams/sync', {
         method: 'POST',
         headers: {
@@ -627,9 +696,10 @@ export const examApi = {
       saveLocalExams(nextList);
     } catch (_) {}
 
+    invalidateExamCaches(['exams:']);
     broadcastExamEvent('exam:updated', updated);
 
-    if (needsBackgroundSync) {
+    if (needsBackgroundSync && !isRateLimited()) {
       fetch('/api/exams/sync', {
         method: 'POST',
         headers: {
@@ -645,115 +715,142 @@ export const examApi = {
 
   async getPublishedExams(viewAll = false, userOverride?: User | null): Promise<PublishedExam[]> {
     const user = userOverride !== undefined ? userOverride : authService.getCurrentUser();
-    const deletedIds = getDeletedExamIds();
-    const localList = await getLocalExamsAsync();
-
-    let serverList: PublishedExam[] = [];
-    let fetchSucceeded = false;
-
-    try {
-      const params = new URLSearchParams();
-      if (viewAll && user?.role === 'admin') {
-        params.set('viewAll', 'true');
-      } else if (user) {
-        params.set('userId', user.id);
-        if (user.role === 'admin') {
-          params.set('onlyMine', 'true');
-        }
-      }
-      const query = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetchWithRetry(`/api/exams${query}`, {
-        headers: {
-          'Cache-Control': 'no-cache',
-          ...getAuthHeaders(user),
-        },
-      });
-      if (res.ok) {
-        serverList = await res.json();
-        fetchSucceeded = true;
-      }
-    } catch (err) {
-      console.warn('Could not fetch exams from server, falling back to local persistent store:', err);
+    const cacheKey = `exams:${user?.id || 'anon'}:${viewAll ? 'all' : 'mine'}`;
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    if (inFlightRequests.has(cacheKey)) {
+      return inFlightRequests.get(cacheKey)!;
     }
 
-    // Bidirectional merge:
-    // Build map from local storage (IndexedDB + localStorage) first
-    const examMap = new Map<string, PublishedExam>();
-    for (const e of localList) {
-      if (e && e.id) {
-        const cleanId = e.id.trim().toUpperCase();
-        if (!deletedIds.has(cleanId)) {
-          examMap.set(cleanId, { ...e, id: cleanId });
-        }
-      }
-    }
+    const p = (async () => {
+      try {
+        const deletedIds = getDeletedExamIds();
+        const localList = await getLocalExamsAsync();
 
-    // Merge server exams
-    let missingOnServer: PublishedExam[] = [];
-    if (fetchSucceeded && Array.isArray(serverList)) {
-      for (const e of serverList) {
-        if (e && e.id) {
-          const cleanId = (e.id || '').trim().toUpperCase();
-          if (!deletedIds.has(cleanId)) {
-            const existing = examMap.get(cleanId);
-            examMap.set(cleanId, mergeTwoExamVersions(existing, { ...e, id: cleanId }));
+        let serverList: PublishedExam[] = [];
+        let fetchSucceeded = false;
+
+        try {
+          const params = new URLSearchParams();
+          if (viewAll && user?.role === 'admin') {
+            params.set('viewAll', 'true');
+          } else if (user) {
+            params.set('userId', user.id);
+            if (user.role === 'admin') {
+              params.set('onlyMine', 'true');
+            }
           }
-        }
-      }
-
-      // Check if server was restarted and is missing any created exams that exist in client storage
-      const serverIdSet = new Set(serverList.map(e => (e.id || '').trim().toUpperCase()));
-      missingOnServer = localList.filter(e => {
-        if (!e || !e.id) return false;
-        const cleanId = e.id.trim().toUpperCase();
-        if (deletedIds.has(cleanId) || serverIdSet.has(cleanId)) return false;
-        // Only sync exams relevant to the current query scope so we don't mistakenly think another teacher's exam is missing
-        if (user && !viewAll && !doesExamBelongToUser(e, user)) return false;
-        return true;
-      });
-    }
-
-    // Also update submissionsCount on each exam from local submissions if higher
-    const allLocalSubs = getLocalSubmissions();
-    for (const [examId, examObj] of examMap.entries()) {
-      const localSubCount = allLocalSubs.filter(s => (s.examId || '').trim().toUpperCase() === examId).length;
-      if (localSubCount > (examObj.submissionsCount || 0)) {
-        examMap.set(examId, { ...examObj, submissionsCount: localSubCount });
-      }
-    }
-
-    const mergedExams = Array.from(examMap.values()).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-    await idbPutExamsBulk(mergedExams).catch(() => {});
-    saveLocalExams(mergedExams);
-
-    // Auto-sync missing exams back to server ONE BY ONE so large exams with formula images never hit HTTP 413 payload limits!
-    if (missingOnServer.length > 0) {
-      (async () => {
-        for (const examItem of missingOnServer) {
-          try {
-            await fetch('/api/exams/sync', {
-              method: 'POST',
+          const query = params.toString() ? `?${params.toString()}` : '';
+          const res = await fetchWithRetry(
+            `/api/exams${query}`,
+            {
               headers: {
-                'Content-Type': 'application/json',
+                'Cache-Control': 'no-cache',
                 ...getAuthHeaders(user),
               },
-              body: JSON.stringify([examItem]),
-            });
-          } catch (err) {
-            console.warn(`Background auto-sync failed for exam ${examItem.id}:`, err);
+            },
+            0,
+            { background: true }
+          );
+          if (res.ok) {
+            serverList = await res.json();
+            fetchSucceeded = true;
+          }
+        } catch (err) {
+          console.warn('Could not fetch exams from server, falling back to local persistent store:', err);
+        }
+
+        const examMap = new Map<string, PublishedExam>();
+        for (const e of localList) {
+          if (e && e.id) {
+            const cleanId = e.id.trim().toUpperCase();
+            if (!deletedIds.has(cleanId)) {
+              examMap.set(cleanId, { ...e, id: cleanId });
+            }
           }
         }
-      })();
-    }
 
-    // Filter returned list by owner for teachers OR admin in "Đề của tôi" mode
-    if (user && !(user.role === 'admin' && viewAll)) {
-      return mergedExams.filter(e => doesExamBelongToUser(e, user));
-    }
+        let missingOnServer: PublishedExam[] = [];
+        if (fetchSucceeded && Array.isArray(serverList)) {
+          for (const e of serverList) {
+            if (e && e.id) {
+              const cleanId = (e.id || '').trim().toUpperCase();
+              if (!deletedIds.has(cleanId)) {
+                const existing = examMap.get(cleanId);
+                examMap.set(cleanId, mergeTwoExamVersions(existing, { ...e, id: cleanId }));
+              }
+            }
+          }
 
-    return mergedExams;
+          const serverIdSet = new Set(serverList.map(e => (e.id || '').trim().toUpperCase()));
+          missingOnServer = localList.filter(e => {
+            if (!e || !e.id) return false;
+            const cleanId = e.id.trim().toUpperCase();
+            if (deletedIds.has(cleanId) || serverIdSet.has(cleanId)) return false;
+            if (syncedMissingExamIds.has(cleanId)) return false;
+            if (user && !viewAll && !doesExamBelongToUser(e, user)) return false;
+            return true;
+          });
+        }
+
+        const allLocalSubs = getLocalSubmissions();
+        for (const [examId, examObj] of examMap.entries()) {
+          const localSubCount = allLocalSubs.filter(s => (s.examId || '').trim().toUpperCase() === examId).length;
+          if (localSubCount > (examObj.submissionsCount || 0)) {
+            examMap.set(examId, { ...examObj, submissionsCount: localSubCount });
+          }
+        }
+
+        const mergedExams = Array.from(examMap.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        await idbPutExamsBulk(mergedExams).catch(() => {});
+        saveLocalExams(mergedExams);
+
+        // Sync missing exams at most ONCE per session per exam ID, and never during a 429 cooldown
+        if (missingOnServer.length > 0 && !isRateLimited()) {
+          for (const item of missingOnServer) {
+            syncedMissingExamIds.add((item.id || '').trim().toUpperCase());
+          }
+          (async () => {
+            for (const examItem of missingOnServer) {
+              if (isRateLimited()) break;
+              try {
+                const syncRes = await fetch('/api/exams/sync', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    ...getAuthHeaders(user),
+                  },
+                  body: JSON.stringify([examItem]),
+                });
+                if (syncRes.status === 429) {
+                  markRateLimited(syncRes.headers.get('retry-after'));
+                  break;
+                }
+              } catch (err) {
+                console.warn(`Background auto-sync failed for exam ${examItem.id}:`, err);
+              }
+            }
+          })();
+        }
+
+        const filtered =
+          user && !(user.role === 'admin' && viewAll)
+            ? mergedExams.filter(e => doesExamBelongToUser(e, user))
+            : mergedExams;
+
+        responseCache.set(cacheKey, { expiresAt: Date.now() + 8000, data: filtered });
+        return filtered;
+      } finally {
+        inFlightRequests.delete(cacheKey);
+      }
+    })();
+
+    inFlightRequests.set(cacheKey, p);
+    return p;
   },
 
   async getExamDetails(examId: string): Promise<PublishedExam> {
@@ -786,6 +883,7 @@ export const examApi = {
     const cleanId = (examId || '').trim().toUpperCase() || 'LATEST';
     const query = variant ? `?variant=${encodeURIComponent(variant)}` : '';
     const cacheKey = `student_exam_${cleanId}_${variant || ''}`;
+    const sessionCacheKey = `student_exam_fetch_cache_${cleanId}_${variant || 'auto'}`;
 
     if (inFlightRequests.has(cacheKey)) {
       return inFlightRequests.get(cacheKey)!;
@@ -793,30 +891,37 @@ export const examApi = {
 
     const p = (async () => {
       try {
-        // Before fetching, look up local IndexedDB + localStorage copy in case server container restarted
         const localAll = await getLocalExamsAsync();
         const localMatch = localAll.find(e => (e.id || '').trim().toUpperCase() === cleanId);
-        const res = await fetchWithRetry(`/api/exams/${encodeURIComponent(cleanId)}/student${query}`, {}, 3);
+        const res = await fetchWithRetry(`/api/exams/${encodeURIComponent(cleanId)}/student${query}`, {}, 1);
         if (res.ok) {
-          return await res.json();
+          const data = await res.json();
+          try {
+            sessionStorage.setItem(sessionCacheKey, JSON.stringify(data));
+          } catch (_) {}
+          return data;
         }
         // If 404 and we have localMatch, sync it to server and retry once!
-        if (res.status === 404 && localMatch) {
+        if (res.status === 404 && localMatch && !isRateLimited()) {
           try {
             await fetch('/api/exams/sync', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify([localMatch]),
             });
-            const retryRes = await fetchWithRetry(`/api/exams/${encodeURIComponent(cleanId)}/student${query}`, {}, 1);
+            const retryRes = await fetchWithRetry(`/api/exams/${encodeURIComponent(cleanId)}/student${query}`, {}, 0);
             if (retryRes.ok) {
-              return await retryRes.json();
+              const data = await retryRes.json();
+              try {
+                sessionStorage.setItem(sessionCacheKey, JSON.stringify(data));
+              } catch (_) {}
+              return data;
             }
           } catch (_) {}
         }
-        // If 404 and wasn't already LATEST, try LATEST
-        if (cleanId !== 'LATEST' && res.status === 404) {
-          const fallbackRes = await fetchWithRetry(`/api/exams/latest/student${query}`, {}, 2);
+        // If 404 and wasn't already LATEST, try LATEST (never on 429!)
+        if (cleanId !== 'LATEST' && res.status === 404 && !isRateLimited()) {
+          const fallbackRes = await fetchWithRetry(`/api/exams/latest/student${query}`, {}, 0);
           if (fallbackRes.ok) {
             return await fallbackRes.json();
           }
@@ -829,13 +934,22 @@ export const examApi = {
         customErr.status = res.status;
         throw customErr;
       } catch (e: any) {
-        if (e?.isRateLimit || e?.isClosed) {
+        if (e?.isRateLimit) {
+          try {
+            const cachedRaw = sessionStorage.getItem(sessionCacheKey);
+            if (cachedRaw) {
+              return JSON.parse(cachedRaw);
+            }
+          } catch (_) {}
           throw e;
         }
-        // Last-ditch: try latest if network or route error
-        if (cleanId !== 'LATEST') {
+        if (e?.isClosed || e?.status === 429 || e?.status === 403) {
+          throw e;
+        }
+        // Last-ditch: try latest only if not rate-limited and not 403
+        if (cleanId !== 'LATEST' && !isRateLimited()) {
           try {
-            const fallbackRes = await fetchWithRetry(`/api/exams/latest/student${query}`, {}, 1);
+            const fallbackRes = await fetchWithRetry(`/api/exams/latest/student${query}`, {}, 0);
             if (fallbackRes.ok) {
               return await fallbackRes.json();
             }
@@ -950,16 +1064,19 @@ export const examApi = {
 
     // Save to persistent local storage & sync to server if needed
     if (submission) {
+      invalidateExamCaches(['submissions:', 'exam_submissions:']);
       const currentLocal = getLocalSubmissions();
       const updatedLocal = [submission, ...currentLocal.filter(s => s.id !== submission!.id)];
       saveLocalSubmissions(updatedLocal);
 
-      // Ensure server also has this submission synced
-      fetch('/api/submissions/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify([submission]),
-      }).catch(() => {});
+      // Ensure server also has this submission synced (skip if currently cooling down from 429)
+      if (!isRateLimited()) {
+        fetch('/api/submissions/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify([submission]),
+        }).catch(() => {});
+      }
     }
 
     return submission!;
@@ -985,7 +1102,7 @@ export const examApi = {
     });
 
     try {
-      const res = await fetchWithRetry(`/api/exams/${encodeURIComponent(cleanId)}/check-student?${query.toString()}`, {}, 2);
+      const res = await fetchWithRetry(`/api/exams/${encodeURIComponent(cleanId)}/check-student?${query.toString()}`, {}, 0);
       if (res.ok) {
         const data = await res.json();
         if (data.submitted) return data;
@@ -1021,96 +1138,125 @@ export const examApi = {
 
   async getAllSubmissions(viewAll = false, userOverride?: User | null): Promise<ExamSubmission[]> {
     const user = userOverride !== undefined ? userOverride : authService.getCurrentUser();
-    const localSubs = getLocalSubmissions();
-    const localExams = await getLocalExamsAsync();
-    const deletedIds = getDeletedSubmissionIds();
-
-    // Determine teacher's exam IDs from local storage so server can include them even during sync
-    const myLocalExamIds = localExams
-      .filter(e => {
-        if (!user || (user.role === 'admin' && viewAll)) return true;
-        return doesExamBelongToUser(e, user);
-      })
-      .map(e => (e.id || '').trim().toUpperCase())
-      .filter(Boolean);
-
-    let serverSubs: ExamSubmission[] = [];
-    let fetchSucceeded = false;
-
-    const params = new URLSearchParams();
-    if (viewAll) params.set('viewAll', 'true');
-    else if (user) params.set('userId', user.id);
-    if (myLocalExamIds.length > 0) {
-      params.set('examIds', myLocalExamIds.join(','));
+    const cacheKey = `submissions:${user?.id || 'anon'}:${viewAll ? 'all' : 'mine'}`;
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
     }
-    const queryStr = params.toString() ? `?${params.toString()}` : '';
-
-    try {
-      const res = await fetchWithRetry(`/api/submissions${queryStr}`, {
-        headers: {
-          'Cache-Control': 'no-cache',
-          ...getAuthHeaders(user)
-        },
-      }, 2);
-      if (res.ok) {
-        serverSubs = await res.json();
-        fetchSucceeded = true;
-      }
-    } catch (e) {
-      console.warn('Could not fetch server submissions, using local persistent submissions:', e);
+    if (inFlightRequests.has(cacheKey)) {
+      return inFlightRequests.get(cacheKey)!;
     }
 
-    // Bidirectional merge between local persistent submissions and server submissions
-    const subMap = new Map<string, ExamSubmission>();
-    for (const s of localSubs) {
-      if (s && s.id && !deletedIds.has(s.id)) {
-        subMap.set(s.id, s);
-      }
-    }
-
-    let missingOnServer: ExamSubmission[] = [];
-    if (fetchSucceeded && Array.isArray(serverSubs)) {
-      for (const s of serverSubs) {
-        if (s && s.id && !deletedIds.has(s.id)) {
-          const existing = subMap.get(s.id);
-          subMap.set(s.id, existing ? { ...existing, ...s } : s);
-        }
-      }
-
-      const serverIdSet = new Set(serverSubs.map(s => s?.id).filter(Boolean));
-      missingOnServer = localSubs.filter(s => s && s.id && !deletedIds.has(s.id) && !serverIdSet.has(s.id));
-    }
-
-    const mergedAll = Array.from(subMap.values()).sort(
-      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
-    );
-    saveLocalSubmissions(mergedAll);
-
-    // Sync any local submissions missing on server back to server so server storage is permanently hydrated
-    if (missingOnServer.length > 0) {
+    const p = (async () => {
       try {
-        await fetch('/api/submissions/sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(missingOnServer),
-        });
-      } catch (err) {
-        console.warn('Background auto-sync of student submissions failed:', err);
-      }
-    }
+        const localSubs = getLocalSubmissions();
+        const localExams = await getLocalExamsAsync();
+        const deletedIds = getDeletedSubmissionIds();
 
-    // If teacher (non-admin) and not viewAll, filter to submissions belonging to this teacher's exams
-    if (user && user.role !== 'admin' && !viewAll) {
-      const allowedExamIds = new Set(myLocalExamIds);
-      for (const s of serverSubs) {
-        if (s?.examId) allowedExamIds.add(s.examId.trim().toUpperCase());
-      }
-      if (allowedExamIds.size > 0) {
-        return mergedAll.filter(s => allowedExamIds.has((s.examId || '').trim().toUpperCase()));
-      }
-    }
+        const myLocalExamIds = localExams
+          .filter(e => {
+            if (!user || (user.role === 'admin' && viewAll)) return true;
+            return doesExamBelongToUser(e, user);
+          })
+          .map(e => (e.id || '').trim().toUpperCase())
+          .filter(Boolean);
 
-    return mergedAll;
+        let serverSubs: ExamSubmission[] = [];
+        let fetchSucceeded = false;
+
+        const params = new URLSearchParams();
+        if (viewAll) params.set('viewAll', 'true');
+        else if (user) params.set('userId', user.id);
+        if (myLocalExamIds.length > 0) {
+          params.set('examIds', myLocalExamIds.join(','));
+        }
+        const queryStr = params.toString() ? `?${params.toString()}` : '';
+
+        try {
+          const res = await fetchWithRetry(
+            `/api/submissions${queryStr}`,
+            {
+              headers: {
+                'Cache-Control': 'no-cache',
+                ...getAuthHeaders(user),
+              },
+            },
+            0,
+            { background: true }
+          );
+          if (res.ok) {
+            serverSubs = await res.json();
+            fetchSucceeded = true;
+          }
+        } catch (e) {
+          console.warn('Could not fetch server submissions, using local persistent submissions:', e);
+        }
+
+        const subMap = new Map<string, ExamSubmission>();
+        for (const s of localSubs) {
+          if (s && s.id && !deletedIds.has(s.id)) {
+            subMap.set(s.id, s);
+          }
+        }
+
+        let missingOnServer: ExamSubmission[] = [];
+        if (fetchSucceeded && Array.isArray(serverSubs)) {
+          for (const s of serverSubs) {
+            if (s && s.id && !deletedIds.has(s.id)) {
+              const existing = subMap.get(s.id);
+              subMap.set(s.id, existing ? { ...existing, ...s } : s);
+            }
+          }
+
+          const serverIdSet = new Set(serverSubs.map(s => s?.id).filter(Boolean));
+          missingOnServer = localSubs.filter(
+            s => s && s.id && !deletedIds.has(s.id) && !serverIdSet.has(s.id) && !syncedMissingSubmissionIds.has(s.id)
+          );
+        }
+
+        const mergedAll = Array.from(subMap.values()).sort(
+          (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+        );
+        saveLocalSubmissions(mergedAll);
+
+        if (missingOnServer.length > 0 && !isRateLimited()) {
+          for (const sub of missingOnServer) {
+            syncedMissingSubmissionIds.add(sub.id);
+          }
+          try {
+            const syncRes = await fetch('/api/submissions/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(missingOnServer),
+            });
+            if (syncRes.status === 429) {
+              markRateLimited(syncRes.headers.get('retry-after'));
+            }
+          } catch (err) {
+            console.warn('Background auto-sync of student submissions failed:', err);
+          }
+        }
+
+        let result = mergedAll;
+        if (user && user.role !== 'admin' && !viewAll) {
+          const allowedExamIds = new Set(myLocalExamIds);
+          for (const s of serverSubs) {
+            if (s?.examId) allowedExamIds.add(s.examId.trim().toUpperCase());
+          }
+          if (allowedExamIds.size > 0) {
+            result = mergedAll.filter(s => allowedExamIds.has((s.examId || '').trim().toUpperCase()));
+          }
+        }
+
+        responseCache.set(cacheKey, { expiresAt: Date.now() + 8000, data: result });
+        return result;
+      } finally {
+        inFlightRequests.delete(cacheKey);
+      }
+    })();
+
+    inFlightRequests.set(cacheKey, p);
+    return p;
   },
 
   async clearMockData(): Promise<number> {
@@ -1118,6 +1264,7 @@ export const examApi = {
       const current = getLocalSubmissions();
       const cleaned = current.filter(s => !isMockSubmission(s));
       saveLocalSubmissions(cleaned);
+      invalidateExamCaches(['submissions:', 'exam_submissions:']);
       
       const res = await fetch('/api/admin/clean-mock-data', { method: 'POST' });
       if (res.ok) {
@@ -1134,68 +1281,97 @@ export const examApi = {
     const cleanId = (examId || '').trim().toUpperCase();
     if (!cleanId) return [];
 
-    const deletedIds = getDeletedSubmissionIds();
-    const localAll = getLocalSubmissions();
-    const localForExam = localAll.filter(
-      s => s && s.id && !deletedIds.has(s.id) && (s.examId || '').trim().toUpperCase() === cleanId
-    );
-
-    let serverSubs: ExamSubmission[] = [];
-    let fetchSucceeded = false;
-    try {
-      const res = await fetchWithRetry(`/api/exams/${encodeURIComponent(cleanId)}/submissions`, {
-        headers: {
-          'Cache-Control': 'no-cache',
-        },
-      }, 2);
-      if (res.ok) {
-        serverSubs = await res.json();
-        fetchSucceeded = true;
-      }
-    } catch (e) {
-      console.warn('Could not fetch exam submissions from server:', e);
+    const cacheKey = `exam_submissions:${cleanId}`;
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    if (inFlightRequests.has(cacheKey)) {
+      return inFlightRequests.get(cacheKey)!;
     }
 
-    const map = new Map<string, ExamSubmission>();
-    for (const s of localForExam) {
-      map.set(s.id, s);
-    }
+    const p = (async () => {
+      try {
+        const deletedIds = getDeletedSubmissionIds();
+        const localAll = getLocalSubmissions();
+        const localForExam = localAll.filter(
+          s => s && s.id && !deletedIds.has(s.id) && (s.examId || '').trim().toUpperCase() === cleanId
+        );
 
-    let missingOnServer: ExamSubmission[] = [];
-    if (fetchSucceeded && Array.isArray(serverSubs)) {
-      for (const s of serverSubs) {
-        if (s && s.id && !deletedIds.has(s.id)) {
-          const existing = map.get(s.id);
-          map.set(s.id, existing ? { ...existing, ...s } : s);
+        let serverSubs: ExamSubmission[] = [];
+        let fetchSucceeded = false;
+        try {
+          const res = await fetchWithRetry(
+            `/api/exams/${encodeURIComponent(cleanId)}/submissions`,
+            {
+              headers: {
+                'Cache-Control': 'no-cache',
+              },
+            },
+            0,
+            { background: true }
+          );
+          if (res.ok) {
+            serverSubs = await res.json();
+            fetchSucceeded = true;
+          }
+        } catch (e) {
+          console.warn('Could not fetch exam submissions from server:', e);
         }
+
+        const map = new Map<string, ExamSubmission>();
+        for (const s of localForExam) {
+          map.set(s.id, s);
+        }
+
+        let missingOnServer: ExamSubmission[] = [];
+        if (fetchSucceeded && Array.isArray(serverSubs)) {
+          for (const s of serverSubs) {
+            if (s && s.id && !deletedIds.has(s.id)) {
+              const existing = map.get(s.id);
+              map.set(s.id, existing ? { ...existing, ...s } : s);
+            }
+          }
+          const serverIdSet = new Set(serverSubs.map(s => s?.id).filter(Boolean));
+          missingOnServer = localForExam.filter(
+            s => !serverIdSet.has(s.id) && !syncedMissingSubmissionIds.has(s.id)
+          );
+        }
+
+        const mergedForExam = Array.from(map.values()).sort(
+          (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+        );
+
+        const globalMap = new Map<string, ExamSubmission>();
+        for (const s of localAll) if (s?.id && !deletedIds.has(s.id)) globalMap.set(s.id, s);
+        for (const s of mergedForExam) if (s?.id && !deletedIds.has(s.id)) globalMap.set(s.id, s);
+        saveLocalSubmissions(Array.from(globalMap.values()));
+
+        if (missingOnServer.length > 0 && !isRateLimited()) {
+          for (const sub of missingOnServer) {
+            syncedMissingSubmissionIds.add(sub.id);
+          }
+          fetch('/api/submissions/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(missingOnServer),
+          }).catch(() => {});
+        }
+
+        responseCache.set(cacheKey, { expiresAt: Date.now() + 8000, data: mergedForExam });
+        return mergedForExam;
+      } finally {
+        inFlightRequests.delete(cacheKey);
       }
-      const serverIdSet = new Set(serverSubs.map(s => s?.id).filter(Boolean));
-      missingOnServer = localForExam.filter(s => !serverIdSet.has(s.id));
-    }
+    })();
 
-    const mergedForExam = Array.from(map.values()).sort(
-      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
-    );
-
-    // Update global local submissions cache with any new server submissions for this exam
-    const globalMap = new Map<string, ExamSubmission>();
-    for (const s of localAll) if (s?.id && !deletedIds.has(s.id)) globalMap.set(s.id, s);
-    for (const s of mergedForExam) if (s?.id && !deletedIds.has(s.id)) globalMap.set(s.id, s);
-    saveLocalSubmissions(Array.from(globalMap.values()));
-
-    if (missingOnServer.length > 0) {
-      fetch('/api/submissions/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(missingOnServer),
-      }).catch(() => {});
-    }
-
-    return mergedForExam;
+    inFlightRequests.set(cacheKey, p);
+    return p;
   },
 
   async deleteSubmission(subId: string): Promise<boolean> {
     markSubmissionDeletedLocally(subId);
+    invalidateExamCaches(['submissions:', 'exam_submissions:']);
     try {
       const current = getLocalSubmissions().filter(s => s.id !== subId);
       saveLocalSubmissions(current);
@@ -1234,6 +1410,7 @@ export const examApi = {
       if (matched) await idbPutExam(matched);
       saveLocalExams(nextList);
     } catch (_) {}
+    invalidateExamCaches(['exams:']);
     broadcastExamEvent('exam:status_changed', updated);
     return updated;
   },
@@ -1264,6 +1441,7 @@ export const examApi = {
       if (matched) await idbPutExam(matched);
       saveLocalExams(nextList);
     } catch (_) {}
+    invalidateExamCaches(['exams:']);
     broadcastExamEvent('exam:status_changed', updated);
     return updated;
   },
@@ -1281,6 +1459,7 @@ export const examApi = {
       saveLocalSubmissions(localSubs);
     } catch (_) {}
 
+    invalidateExamCaches();
     broadcastExamEvent('exam:deleted', { id: cleanId });
 
     try {
@@ -1313,6 +1492,7 @@ export const examApi = {
     if (!res.ok) {
       throw new Error('Không thể cập nhật điểm tự luận.');
     }
+    invalidateExamCaches(['submissions:', 'exam_submissions:']);
     const updated: ExamSubmission = await res.json();
     try {
       const local = getLocalSubmissions().map(s => (s.id === subId ? updated : s));
